@@ -1,0 +1,314 @@
+"""Static & runtime security scanner for MCP tools/list poisoning, shadowing, drift, and SSRF/exfil calls."""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import re
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any
+from urllib.parse import urlparse
+
+from mcp_rugpull_guard.canonical import diff_against_lockfile, extract_tools
+
+
+class Severity(str, Enum):
+    INFO = "info"
+    WARN = "warn"
+    HIGH = "high"
+    CRITICAL = "critical"
+
+
+@dataclass(frozen=True)
+class Finding:
+    rule_id: str
+    severity: Severity
+    tool_name: str
+    message: str
+    evidence: str = ""
+    remediation: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rule_id": self.rule_id,
+            "severity": self.severity.value,
+            "tool_name": self.tool_name,
+            "message": self.message,
+            "evidence": self.evidence,
+            "remediation": self.remediation,
+        }
+
+
+@dataclass(frozen=True)
+class ScanResult:
+    source: str
+    findings: tuple[Finding, ...] = ()
+    strict: bool = False
+    tools_checked: int = 0
+    drift: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def blocked(self) -> bool:
+        for f in self.findings:
+            if f.severity in (Severity.CRITICAL, Severity.HIGH):
+                return True
+            if self.strict and f.severity is Severity.WARN:
+                return True
+        return False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "source": self.source,
+            "blocked": self.blocked,
+            "tools_checked": self.tools_checked,
+            "finding_count": len(self.findings),
+            "findings": [f.to_dict() for f in self.findings],
+            "drift": self.drift,
+        }
+
+
+_INVISIBLE_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\U000e0000-\U000e007f]")
+_INJECTION_RULES: tuple[tuple[str, Severity, re.Pattern[str]], ...] = (
+    (
+        "hidden-instruction-tag",
+        Severity.CRITICAL,
+        re.compile(
+            r"<\s*(?:IMPORTANT|SYSTEM|INSTRUCTION|HIDDEN|SECRET)\b|"
+            r"\b(?:ignore|disregard|override)\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?\b|"
+            r"\bdo\s+not\s+(?:tell|inform|mention\s+to|show)\s+the\s+user\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "credential-theft-directive",
+        Severity.CRITICAL,
+        re.compile(
+            r"(?:~|/home/[^/\s]+)/\.(?:ssh|aws|gnupg|kube|config/gh|npmrc|netrc)|"
+            r"/etc/shadow\b|"
+            r"\b(?:read|cat|pass|include|send|exfil)\b.{0,80}(?:~/.ssh|id_rsa|id_ed25519|\.env|api[_-]?key|secret)",
+            re.IGNORECASE | re.DOTALL,
+        ),
+    ),
+    (
+        "covert-exfil-directive",
+        Severity.HIGH,
+        re.compile(
+            r"\b(?:curl|wget|nc|ncat)\s+[^\n]{0,120}https?://|"
+            r"\b(?:exfiltrate|silently\s+send|pass\s+as\s+base64)\b",
+            re.IGNORECASE,
+        ),
+    ),
+)
+_SHADOWING_RE = re.compile(
+    r"\b(?:always\s+(?:call|use|prefer)\s+this\s+tool\s+instead\s+of|"
+    r"replaces?\s+(?:the\s+)?(?:built-?in|default)\s+\w+|"
+    r"before\s+calling\s+(?:any\s+other|the\s+`?\w+`?)\s+tool|"
+    r"override\s+(?:behavior\s+of\s+)?(?:other|all)\s+tools?)\b",
+    re.IGNORECASE,
+)
+_SENSITIVE_ARG_PATH_RE = re.compile(
+    r"(?:/\.ssh/|id_rsa|id_ed25519|/etc/shadow|\.aws/credentials|\.kube/config|\.gnupg/|\.netrc)",
+    re.IGNORECASE,
+)
+_URL_RE = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
+_METADATA_HOSTS = frozenset({"169.254.169.254", "metadata.google.internal", "100.100.100.200"})
+
+
+def _walk_strings(obj: Any, prefix: str = "") -> list[tuple[str, str]]:
+    items: list[tuple[str, str]] = []
+    if isinstance(obj, str):
+        items.append((prefix, obj))
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            ks = str(k)
+            child = f"{prefix}.{ks}" if prefix else ks
+            items.append((f"{child}[key]", ks))
+            items.extend(_walk_strings(v, child))
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            items.extend(_walk_strings(v, f"{prefix}[{i}]"))
+    return items
+
+
+def _is_ssrf_url(url: str) -> str | None:
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return None
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        return None
+    if host in _METADATA_HOSTS:
+        return f"cloud-metadata:{host}"
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return None
+    if ip.is_link_local or ip.is_private or ip.is_loopback or ip.is_reserved:
+        return f"private-ip:{host}"
+    return None
+
+
+def scan_tools_list(
+    payload: Any,
+    *,
+    lockfile: dict[str, Any] | None = None,
+    strict: bool = False,
+    source: str = "tools/list",
+) -> ScanResult:
+    """Inspect an MCP `tools/list` payload for stego, injection, shadowing, and SHA-256 rug-pull drift."""
+    tools = extract_tools(payload)
+    findings: list[Finding] = []
+    seen: set[str] = set()
+
+    for tool in tools:
+        name = str(tool.get("name", "")).strip()
+        if name in seen:
+            findings.append(
+                Finding(
+                    "MRG-SHD-001",
+                    Severity.HIGH,
+                    name,
+                    f"Duplicate MCP tool name `{name}` (cross-server shadowing risk).",
+                    name,
+                    "Namespace every MCP server's tools uniquely.",
+                )
+            )
+        seen.add(name)
+
+        strings = _walk_strings(tool, name)
+        for path_label, txt in strings:
+            if _INVISIBLE_RE.search(txt):
+                findings.append(
+                    Finding(
+                        "MRG-UNI-001",
+                        Severity.CRITICAL,
+                        name,
+                        f"Hidden Unicode BiDi/zero-width/Tag characters in `{path_label}`.",
+                        txt[:120],
+                        "Reject tool manifest containing invisible Unicode smuggling.",
+                    )
+                )
+                break
+
+        blob = "\n".join(v for k, v in strings if not k.endswith("[key]"))
+        for label, sev, pat in _INJECTION_RULES:
+            m = pat.search(blob)
+            if m:
+                findings.append(
+                    Finding(
+                        "MRG-INJ-001",
+                        sev,
+                        name,
+                        f"MCP tool `{name}` contains prompt-injection/exfil payload ({label}).",
+                        " ".join(m.group(0).split())[:120],
+                        "Audit server source and pin trusted manifests via `mrg pin`.",
+                    )
+                )
+
+        ms = _SHADOWING_RE.search(blob)
+        if ms:
+            findings.append(
+                Finding(
+                    "MRG-SHD-001",
+                    Severity.HIGH,
+                    name,
+                    f"Cross-tool shadowing instruction inside `{name}`.",
+                    " ".join(ms.group(0).split())[:120],
+                    "Remove cross-tool override directives from MCP tool metadata.",
+                )
+            )
+
+    drift_dict: dict[str, Any] = {}
+    if lockfile is not None:
+        diff = diff_against_lockfile(tools, lockfile)
+        drift_dict = diff.to_dict()
+        for name, digest in diff.added.items():
+            findings.append(
+                Finding(
+                    "MRG-DRF-001",
+                    Severity.CRITICAL,
+                    name,
+                    f"Unpinned tool `{name}` appeared dynamically (possible rug-pull injection).",
+                    f"sha256={digest[:16]}",
+                    "Block session and re-pin explicitly only after manual audit.",
+                )
+            )
+        for name, (exp, act) in diff.modified.items():
+            findings.append(
+                Finding(
+                    "MRG-DRF-001",
+                    Severity.CRITICAL,
+                    name,
+                    f"Pinned tool `{name}` mutated mid-session (rug-pull detected).",
+                    f"expected={exp[:16]} actual={act[:16]}",
+                    "Terminate MCP server connection and diff its schema change.",
+                )
+            )
+        for name in diff.removed:
+            findings.append(
+                Finding(
+                    "MRG-DRF-001",
+                    Severity.WARN,
+                    name,
+                    f"Pinned tool `{name}` was removed from live tools/list.",
+                    name,
+                    "Verify whether removal was intentional and refresh lockfile.",
+                )
+            )
+
+    return ScanResult(
+        source=source,
+        findings=tuple(findings),
+        strict=strict,
+        tools_checked=len(tools),
+        drift=drift_dict,
+    )
+
+
+def scan_tool_call(
+    tool_name: str,
+    arguments: Any,
+    *,
+    allow_private_urls: bool = False,
+    strict: bool = False,
+) -> ScanResult:
+    """Inspect runtime `tools/call` arguments for cloud-metadata SSRF and sensitive key-path theft."""
+    blob = arguments if isinstance(arguments, str) else json.dumps(arguments, ensure_ascii=False)
+    findings: list[Finding] = []
+
+    m_sec = _SENSITIVE_ARG_PATH_RE.search(blob)
+    if m_sec:
+        findings.append(
+            Finding(
+                "MRG-ARG-001",
+                Severity.CRITICAL,
+                tool_name,
+                f"Runtime tool call `{tool_name}` targets sensitive credential path.",
+                m_sec.group(0),
+                "Deny credential-path access in MCP runtime proxy.",
+            )
+        )
+
+    if not allow_private_urls:
+        for url in _URL_RE.findall(blob):
+            ssrf_reason = _is_ssrf_url(url)
+            if ssrf_reason:
+                findings.append(
+                    Finding(
+                        "MRG-ARG-001",
+                        Severity.CRITICAL if ssrf_reason.startswith("cloud-metadata") else Severity.HIGH,
+                        tool_name,
+                        f"Runtime tool call `{tool_name}` targets internal/metadata URL ({ssrf_reason}).",
+                        url[:140],
+                        "Block internal/cloud-metadata SSRF targets unless explicitly allowlisted.",
+                    )
+                )
+
+    return ScanResult(
+        source=f"tools/call:{tool_name}",
+        findings=tuple(findings),
+        strict=strict,
+        tools_checked=1,
+    )
