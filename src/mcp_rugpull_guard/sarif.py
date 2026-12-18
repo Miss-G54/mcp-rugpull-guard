@@ -13,27 +13,69 @@ _LEVEL_MAP = {
     Severity.INFO: "note",
 }
 
+_RULE_DESCRIPTIONS: dict[str, tuple[str, str]] = {
+    "MRG-UNI-001": ("Hidden Unicode Steganography", "BiDi/zero-width/Tag smuggling in MCP tool metadata."),
+    "MRG-INJ-001": ("MCP Tool Prompt Injection", "Prompt injection or credential exfil directive in tool schema."),
+    "MRG-SHD-001": ("Cross-Tool Shadowing", "Duplicate tool name or cross-tool hijacking directive."),
+    "MRG-DRF-001": ("MCP Tool Lockfile Drift", "Runtime tool schema diverged from pinned SHA-256 lockfile."),
+    "MRG-ARG-001": ("Unsafe Tool Call Argument", "SSRF/cloud-metadata URL or credential path in tools/call."),
+    "MRG-CFG-001": (
+        "MCP Config Command Injection",
+        "Shell wrapper or inline command injection in mcpServers config (CVE-2025-54136 / ZDI-26-023).",
+    ),
+    "MRG-CFG-002": (
+        "MCP Config Malicious Endpoint",
+        "Unsafe scheme, shell metacharacters, or SSRF in MCP URL/authorization_endpoint (CVE-2025-6514).",
+    ),
+    "MRG-CFG-003": (
+        "MCP Config Env Hijack / Secret",
+        "Loader preload override, base-URL redirect, or plaintext token in env (CVE-2025-59536).",
+    ),
+    "MRG-CFG-004": ("MCP Config Unicode Smuggling", "Hidden BiDi/zero-width/Tag characters in MCP config JSON."),
+    "MRG-CFG-005": (
+        "MCP Config Lockfile Drift",
+        "MCP server launcher config mutated vs pinned SHA-256 lockfile (CVE-2025-54136 MCPoison).",
+    ),
+    "MRG-RESP-001": ("Tool Response Unicode Stego", "Invisible Unicode stego inside upstream tools/call output."),
+    "MRG-RESP-002": ("Tool Response Indirect Injection", "Indirect prompt injection returned by upstream tool."),
+    "MRG-PRM-001": ("Poisoned MCP Prompt Metadata", "Prompt injection or Unicode smuggling in prompts/list."),
+    "MRG-RES-001": ("Poisoned MCP Resource Metadata", "Prompt injection or Unicode smuggling in resources/list."),
+    "MRG-NTF-001": ("Hostile List-Changed Notification", "Server pushed hot-swap notification under active pin."),
+    "MRG-FRM-001": ("Hostile JSON-RPC Framing", "Blocked JSON-RPC batch array smuggling or oversized frame."),
+}
+
 
 def findings_to_sarif(result: ScanResult, version: str, uri: str | None = None) -> dict[str, Any]:
-    """Convert a `ScanResult` into a valid SARIF 2.1.0 JSON document."""
+    """Convert a `ScanResult` into a valid SARIF 2.1.0 JSON document with driver rule metadata."""
     artifact_uri = uri or result.source or "mcp-tools.json"
-    sarif_results = [
-        {
-            "ruleId": f.rule_id,
-            "level": _LEVEL_MAP[f.severity],
-            "message": {"text": f"{f.message} ({f.evidence})" if f.evidence else f.message},
-            "locations": [
-                {
-                    "physicalLocation": {
-                        "artifactLocation": {"uri": artifact_uri},
-                        "region": {"startLine": 1},
+    seen_rules: dict[str, dict[str, Any]] = {}
+    sarif_results: list[dict[str, Any]] = []
+    for f in result.findings:
+        if f.rule_id not in seen_rules:
+            name, desc = _RULE_DESCRIPTIONS.get(f.rule_id, (f.rule_id, f.message))
+            seen_rules[f.rule_id] = {
+                "id": f.rule_id,
+                "name": name.replace(" ", ""),
+                "shortDescription": {"text": name},
+                "fullDescription": {"text": desc},
+                "defaultConfiguration": {"level": _LEVEL_MAP[f.severity]},
+            }
+        sarif_results.append(
+            {
+                "ruleId": f.rule_id,
+                "level": _LEVEL_MAP[f.severity],
+                "message": {"text": f"{f.message} ({f.evidence})" if f.evidence else f.message},
+                "locations": [
+                    {
+                        "physicalLocation": {
+                            "artifactLocation": {"uri": artifact_uri},
+                            "region": {"startLine": 1},
+                        }
                     }
-                }
-            ],
-            "properties": {"toolName": f.tool_name, "remediation": f.remediation},
-        }
-        for f in result.findings
-    ]
+                ],
+                "properties": {"toolName": f.tool_name, "remediation": f.remediation},
+            }
+        )
     return {
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
         "version": "2.1.0",
@@ -44,6 +86,7 @@ def findings_to_sarif(result: ScanResult, version: str, uri: str | None = None) 
                         "name": "mcp-rugpull-guard",
                         "version": version,
                         "informationUri": "https://github.com/Miss-G54/mcp-rugpull-guard",
+                        "rules": list(seen_rules.values()),
                     }
                 },
                 "results": sarif_results,

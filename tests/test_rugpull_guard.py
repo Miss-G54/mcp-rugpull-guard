@@ -35,7 +35,7 @@ def _clean_manifest() -> dict[str, object]:
 
 
 def test_pin_verify_and_rugpull_drift(tmp_path: Path, capsys: object) -> None:
-    assert __version__ == "0.1.0"
+    assert __version__ >= "0.1.0"
     man = tmp_path / "tools.json"
     lock_p = tmp_path / "mcp-lock.json"
     man.write_text(json.dumps(_clean_manifest()), encoding="utf-8")

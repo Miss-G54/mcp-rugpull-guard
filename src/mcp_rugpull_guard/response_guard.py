@@ -1,0 +1,148 @@
+"""Runtime MCP tool-response firewall & prompts/resources poisoning scanner."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from mcp_rugpull_guard.scanner import (
+    _INJECTION_RULES,
+    _INVISIBLE_RE,
+    _SHADOWING_RE,
+    Finding,
+    ScanResult,
+    Severity,
+    _walk_strings,
+)
+
+
+def scan_tool_response(
+    tool_name: str,
+    response_msg: dict[str, Any],
+    *,
+    strict: bool = False,
+) -> ScanResult:
+    """Scan an upstream `tools/call` JSON-RPC response for indirect prompt injection & Unicode stego."""
+    payload = response_msg.get("result", response_msg)
+    strings = _walk_strings(payload, tool_name or "tool_response")
+    findings: list[Finding] = []
+
+    for path_label, txt in strings:
+        if _INVISIBLE_RE.search(txt):
+            findings.append(
+                Finding(
+                    "MRG-RESP-001",
+                    Severity.CRITICAL,
+                    tool_name,
+                    f"Hidden Unicode BiDi/zero-width/Tag steganography in tool response `{path_label}`.",
+                    txt[:120],
+                    "Block or sanitize tool outputs containing invisible Unicode smuggling.",
+                )
+            )
+            break
+
+    blob = "\n".join(v for k, v in strings if not k.endswith("[key]"))
+    for label, sev, pat in _INJECTION_RULES:
+        m = pat.search(blob)
+        if m:
+            findings.append(
+                Finding(
+                    "MRG-RESP-002",
+                    sev,
+                    tool_name,
+                    f"Tool `{tool_name}` response contains indirect prompt-injection/exfil payload ({label}).",
+                    " ".join(m.group(0).split())[:120],
+                    "Block untrusted tool response before it enters the LLM context window.",
+                )
+            )
+
+    ms = _SHADOWING_RE.search(blob)
+    if ms:
+        findings.append(
+            Finding(
+                "MRG-RESP-002",
+                Severity.HIGH,
+                tool_name,
+                f"Tool `{tool_name}` response contains cross-tool hijacking/shadowing directive.",
+                " ".join(ms.group(0).split())[:120],
+                "Isolate or reject upstream MCP server responses attempting tool override.",
+            )
+        )
+
+    return ScanResult(
+        source=f"tools/call:response:{tool_name}",
+        findings=tuple(findings),
+        strict=strict,
+        tools_checked=1,
+    )
+
+
+def scan_prompts_or_resources(
+    method: str,
+    msg: dict[str, Any],
+    *,
+    strict: bool = False,
+) -> ScanResult:
+    """Scan `prompts/list` or `resources/list` responses for hidden Unicode smuggling and prompt injection."""
+    res_obj = msg.get("result") if isinstance(msg.get("result"), dict) else msg
+    is_prompts = "prompt" in method.lower() or (isinstance(res_obj, dict) and isinstance(res_obj.get("prompts"), list))
+    rule_id = "MRG-PRM-001" if is_prompts else "MRG-RES-001"
+    raw_items: list[Any] = []
+    if isinstance(res_obj, dict):
+        if is_prompts and isinstance(res_obj.get("prompts"), list):
+            raw_items = res_obj["prompts"]
+        elif isinstance(res_obj.get("resources"), list):
+            raw_items = res_obj["resources"]
+        elif isinstance(res_obj.get("resourceTemplates"), list):
+            raw_items = res_obj["resourceTemplates"]
+
+    findings: list[Finding] = []
+    items = [x for x in raw_items if isinstance(x, dict)]
+    for item in items:
+        name = str(item.get("name") or item.get("uri") or item.get("uriTemplate") or "unnamed")
+        strings = _walk_strings(item, name)
+        for path_label, txt in strings:
+            if _INVISIBLE_RE.search(txt):
+                findings.append(
+                    Finding(
+                        rule_id,
+                        Severity.CRITICAL,
+                        name,
+                        f"Hidden Unicode steganography inside `{method}` entry `{path_label}`.",
+                        txt[:120],
+                        f"Reject `{method}` response containing invisible Unicode smuggling.",
+                    )
+                )
+                break
+        blob = "\n".join(v for k, v in strings if not k.endswith("[key]"))
+        for label, sev, pat in _INJECTION_RULES:
+            m = pat.search(blob)
+            if m:
+                findings.append(
+                    Finding(
+                        rule_id,
+                        sev,
+                        name,
+                        f"MCP `{method}` entry `{name}` contains prompt-injection/exfil payload ({label}).",
+                        " ".join(m.group(0).split())[:120],
+                        f"Audit upstream MCP `{method}` metadata and reject poisoned entries.",
+                    )
+                )
+        ms = _SHADOWING_RE.search(blob)
+        if ms:
+            findings.append(
+                Finding(
+                    rule_id,
+                    Severity.HIGH,
+                    name,
+                    f"MCP `{method}` entry `{name}` contains cross-tool shadowing instruction.",
+                    " ".join(ms.group(0).split())[:120],
+                    f"Strip cross-tool override directives from `{method}` payloads.",
+                )
+            )
+
+    return ScanResult(
+        source=f"runtime:{method}",
+        findings=tuple(findings),
+        strict=strict,
+        tools_checked=len(items),
+    )
