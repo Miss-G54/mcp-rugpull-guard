@@ -22,7 +22,8 @@ from mcp_rugpull_guard.sarif import findings_to_sarif
 
 
 def test_version_is_020() -> None:
-    assert __version__ == "0.2.0"
+    parts = tuple(int(p) for p in __version__.split(".")[:3])
+    assert parts >= (0, 2, 0)
 
 
 def test_config_audit_clean_mcp_json_passes() -> None:
@@ -386,4 +387,4 @@ def test_cli_diff_pin_config_scan_config_and_sarif_driver_rules(tmp_path: Path, 
     assert {r["id"] for r in s2["runs"][0]["tool"]["driver"]["rules"]} == {f.rule_id for f in res.findings}
 
     out = subprocess.check_output([sys.executable, "-m", "mcp_rugpull_guard", "--version"], text=True)
-    assert "0.2.0" in out
+    assert __version__ in out

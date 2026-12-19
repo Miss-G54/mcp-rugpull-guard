@@ -95,6 +95,11 @@ def _emit_scan(res: ScanResult, *, uri: str, sarif: bool, as_json: bool) -> int:
         print(f"[{status}] {res.source}: {res.tools_checked} items, {len(res.findings)} findings")
         for f in res.findings:
             print(f"  - {f.rule_id} [{f.severity.value.upper()}] ({f.tool_name}): {f.message}")
+        axioms = res.unchecked_assumptions
+        if axioms:
+            print(f"Unchecked assumptions (axioms): {len(axioms)}")
+            for ax in axioms:
+                print(f"  ~ [{ax.scope}] {ax.axiom_id}: {ax.summary}")
     return 1 if res.blocked else 0
 
 

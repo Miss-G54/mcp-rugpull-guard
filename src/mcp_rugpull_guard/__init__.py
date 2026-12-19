@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from mcp_rugpull_guard.axioms import VerdictAxiom, derive_mcp_axioms
 from mcp_rugpull_guard.canonical import (
     LockDiff,
     build_lockfile,
@@ -26,17 +27,19 @@ from mcp_rugpull_guard.scanner import (
     scan_tools_list,
 )
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 __all__ = [
     "Finding",
     "LockDiff",
     "ScanResult",
     "Severity",
+    "VerdictAxiom",
     "__version__",
     "build_config_lockfile",
     "build_lockfile",
     "canonical_server_config_digest",
     "canonical_tool_digest",
+    "derive_mcp_axioms",
     "diff_against_lockfile",
     "diff_config_against_lockfile",
     "extract_mcp_servers",

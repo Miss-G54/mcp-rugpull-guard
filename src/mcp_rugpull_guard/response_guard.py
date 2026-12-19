@@ -73,6 +73,8 @@ def scan_tool_response(
         findings=tuple(findings),
         strict=strict,
         tools_checked=1,
+        runtime_proxy=True,
+        response_scan_enabled=True,
     )
 
 
@@ -145,4 +147,6 @@ def scan_prompts_or_resources(
         findings=tuple(findings),
         strict=strict,
         tools_checked=len(items),
+        runtime_proxy=True,
+        response_scan_enabled=True,
     )

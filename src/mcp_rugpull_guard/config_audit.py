@@ -334,4 +334,5 @@ def scan_mcp_config(
         strict=strict,
         tools_checked=len(servers),
         drift=drift_dict,
+        lockfile_provided=lockfile is not None,
     )

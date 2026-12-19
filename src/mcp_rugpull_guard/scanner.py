@@ -10,6 +10,7 @@ from enum import Enum
 from typing import Any
 from urllib.parse import urlparse
 
+from mcp_rugpull_guard.axioms import VerdictAxiom, derive_mcp_axioms
 from mcp_rugpull_guard.canonical import diff_against_lockfile, extract_tools
 
 
@@ -47,6 +48,22 @@ class ScanResult:
     strict: bool = False
     tools_checked: int = 0
     drift: dict[str, Any] = field(default_factory=dict)
+    lockfile_provided: bool = False
+    runtime_proxy: bool = False
+    response_scan_enabled: bool = False
+    allow_private_urls: bool = False
+    audit_only: bool = False
+
+    @property
+    def unchecked_assumptions(self) -> tuple[VerdictAxiom, ...]:
+        return derive_mcp_axioms(
+            self,
+            lockfile_provided=self.lockfile_provided,
+            runtime_proxy=self.runtime_proxy,
+            response_scan_enabled=self.response_scan_enabled,
+            allow_private_urls=self.allow_private_urls,
+            audit_only=self.audit_only,
+        )
 
     @property
     def blocked(self) -> bool:
@@ -58,6 +75,7 @@ class ScanResult:
         return False
 
     def to_dict(self) -> dict[str, Any]:
+        axioms = self.unchecked_assumptions
         return {
             "source": self.source,
             "blocked": self.blocked,
@@ -65,6 +83,8 @@ class ScanResult:
             "finding_count": len(self.findings),
             "findings": [f.to_dict() for f in self.findings],
             "drift": self.drift,
+            "axiom_count": len(axioms),
+            "unchecked_assumptions": [a.to_dict() for a in axioms],
         }
 
 
@@ -264,6 +284,7 @@ def scan_tools_list(
         strict=strict,
         tools_checked=len(tools),
         drift=drift_dict,
+        lockfile_provided=lockfile is not None,
     )
 
 
@@ -311,4 +332,6 @@ def scan_tool_call(
         findings=tuple(findings),
         strict=strict,
         tools_checked=1,
+        runtime_proxy=True,
+        allow_private_urls=allow_private_urls,
     )
