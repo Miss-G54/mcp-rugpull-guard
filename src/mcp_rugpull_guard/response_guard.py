@@ -6,12 +6,13 @@ from typing import Any
 
 from mcp_rugpull_guard.scanner import (
     _INJECTION_RULES,
-    _INVISIBLE_RE,
     _SHADOWING_RE,
     Finding,
     ScanResult,
     Severity,
     _walk_strings,
+    detect_ansi_escape,
+    detect_invisible_stego,
 )
 
 
@@ -27,15 +28,30 @@ def scan_tool_response(
     findings: list[Finding] = []
 
     for path_label, txt in strings:
-        if _INVISIBLE_RE.search(txt):
+        stego_ev = detect_invisible_stego(txt)
+        if stego_ev:
             findings.append(
                 Finding(
                     "MRG-RESP-001",
                     Severity.CRITICAL,
                     tool_name,
-                    f"Hidden Unicode BiDi/zero-width/Tag steganography in tool response `{path_label}`.",
-                    txt[:120],
+                    f"Hidden Unicode/Variation-Selector steganography in tool response `{path_label}`.",
+                    stego_ev,
                     "Block or sanitize tool outputs containing invisible Unicode smuggling.",
+                )
+            )
+            break
+    for path_label, txt in strings:
+        esc_ev = detect_ansi_escape(txt)
+        if esc_ev:
+            findings.append(
+                Finding(
+                    "MRG-ESC-001",
+                    Severity.HIGH,
+                    tool_name,
+                    f"ANSI escape / OSC 52 spoofing sequence in tool response `{path_label}`.",
+                    esc_ev,
+                    "Strip or reject terminal escape sequences in upstream MCP tool responses.",
                 )
             )
             break
@@ -103,15 +119,30 @@ def scan_prompts_or_resources(
         name = str(item.get("name") or item.get("uri") or item.get("uriTemplate") or "unnamed")
         strings = _walk_strings(item, name)
         for path_label, txt in strings:
-            if _INVISIBLE_RE.search(txt):
+            stego_ev = detect_invisible_stego(txt)
+            if stego_ev:
                 findings.append(
                     Finding(
                         rule_id,
                         Severity.CRITICAL,
                         name,
-                        f"Hidden Unicode steganography inside `{method}` entry `{path_label}`.",
-                        txt[:120],
+                        f"Hidden Unicode/Variation-Selector steganography inside `{method}` entry `{path_label}`.",
+                        stego_ev,
                         f"Reject `{method}` response containing invisible Unicode smuggling.",
+                    )
+                )
+                break
+        for path_label, txt in strings:
+            esc_ev = detect_ansi_escape(txt)
+            if esc_ev:
+                findings.append(
+                    Finding(
+                        "MRG-ESC-001",
+                        Severity.HIGH,
+                        name,
+                        f"ANSI escape / OSC 52 spoofing inside `{method}` entry `{path_label}`.",
+                        esc_ev,
+                        f"Strip or reject terminal escape sequences in `{method}` metadata.",
                     )
                 )
                 break

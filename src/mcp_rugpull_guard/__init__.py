@@ -17,17 +17,20 @@ from mcp_rugpull_guard.config_audit import (
     extract_mcp_servers,
     scan_mcp_config,
 )
+from mcp_rugpull_guard.pretrust_audit import audit_workspace
 from mcp_rugpull_guard.response_guard import scan_prompts_or_resources, scan_tool_response
 from mcp_rugpull_guard.sarif import findings_to_sarif
 from mcp_rugpull_guard.scanner import (
     Finding,
     ScanResult,
     Severity,
+    detect_ansi_escape,
+    detect_invisible_stego,
     scan_tool_call,
     scan_tools_list,
 )
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 __all__ = [
     "Finding",
     "LockDiff",
@@ -35,11 +38,14 @@ __all__ = [
     "Severity",
     "VerdictAxiom",
     "__version__",
+    "audit_workspace",
     "build_config_lockfile",
     "build_lockfile",
     "canonical_server_config_digest",
     "canonical_tool_digest",
     "derive_mcp_axioms",
+    "detect_ansi_escape",
+    "detect_invisible_stego",
     "diff_against_lockfile",
     "diff_config_against_lockfile",
     "extract_mcp_servers",

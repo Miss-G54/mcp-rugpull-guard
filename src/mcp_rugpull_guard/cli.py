@@ -22,6 +22,7 @@ from mcp_rugpull_guard.config_audit import (
     save_config_lockfile,
     scan_mcp_config,
 )
+from mcp_rugpull_guard.pretrust_audit import audit_workspace
 from mcp_rugpull_guard.proxy import run_stdio_proxy
 from mcp_rugpull_guard.sarif import findings_to_sarif
 from mcp_rugpull_guard.scanner import ScanResult, scan_tools_list
@@ -67,6 +68,15 @@ def _build_parser() -> argparse.ArgumentParser:
     p_scancfg.add_argument("--strict", action="store_true", help="Fail on WARN findings.")
     p_scancfg.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON report.")
     p_scancfg.add_argument("--sarif", action="store_true", help="Emit SARIF 2.1.0 report.")
+
+    p_repo = sub.add_parser(
+        "audit-repo",
+        help="Audit an untrusted repository or skill folder for Pre-Trust RCE, GitSpawn, Base-URL hijack & SKILL.md.",
+    )
+    p_repo.add_argument("path", help="Directory or file path to audit.")
+    p_repo.add_argument("--strict", action="store_true", help="Fail on WARN findings.")
+    p_repo.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON report.")
+    p_repo.add_argument("--sarif", action="store_true", help="Emit SARIF 2.1.0 report.")
 
     p_proxy = sub.add_parser("proxy", help="Wrap a stdio MCP server in a live JSON-RPC 2.0 rug-pull firewall.")
     p_proxy.add_argument("--lock", default=None, help="Pinned SHA-256 lockfile JSON path.")
@@ -157,6 +167,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         lock = load_config_lockfile(args.lock) if args.lock else None
         res = scan_mcp_config(raw, lockfile=lock, strict=args.strict, source=str(args.config))
         return _emit_scan(res, uri=str(args.config), sarif=args.sarif, as_json=args.as_json)
+
+    if args.command == "audit-repo":
+        res = audit_workspace(args.path, strict=args.strict)
+        return _emit_scan(res, uri=str(args.path), sarif=args.sarif, as_json=args.as_json)
 
     if args.command == "proxy":
         cmd = list(args.server_cmd)

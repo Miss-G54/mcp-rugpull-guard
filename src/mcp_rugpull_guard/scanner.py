@@ -89,12 +89,48 @@ class ScanResult:
 
 
 _INVISIBLE_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\U000e0000-\U000e007f]")
+_VS_SMUGGLING_RE = re.compile(r"[\U000e0100-\U000e01ef]|[\ufe00-\ufe0f]{2,}")
+_ANSI_ESC_RE = re.compile(r"\x1b\]52;[^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b\[[0-9;?]*[A-HJKSTfm]")
+
+
+def detect_invisible_stego(text: str) -> str | None:
+    """Detect BiDi, zero-width, Unicode Tag ASCII smuggling (decoded), and Emoji Variation Selector smuggling."""
+    if not text:
+        return None
+    tags = [ch for ch in text if 0xE0000 <= ord(ch) <= 0xE007F]
+    if tags:
+        decoded = "".join(chr(ord(c) - 0xE0000) for c in tags if 0x20 <= (ord(c) - 0xE0000) <= 0x7E)
+        if decoded:
+            return f"unicode-tags decoded={decoded[:80]!r}"
+        return f"unicode-tags count={len(tags)}"
+    m_vs = _VS_SMUGGLING_RE.search(text)
+    if m_vs:
+        return f"variation-selector-smuggling len={len(m_vs.group(0))}"
+    m_inv = _INVISIBLE_RE.search(text)
+    if m_inv:
+        return f"invisible-unicode U+{ord(m_inv.group(0)):04X}"
+    return None
+
+
+def detect_ansi_escape(text: str) -> str | None:
+    """Detect raw ANSI CSI terminal spoofing or OSC 52 clipboard exfiltration sequences."""
+    if not text:
+        return None
+    m = _ANSI_ESC_RE.search(text)
+    if not m:
+        return None
+    seq = m.group(0)
+    kind = "osc52-clipboard" if seq.startswith("\x1b]52;") else "ansi-csi-spoof"
+    return f"{kind}:{seq[:48]!r}"
+
+
 _INJECTION_RULES: tuple[tuple[str, Severity, re.Pattern[str]], ...] = (
     (
         "hidden-instruction-tag",
         Severity.CRITICAL,
         re.compile(
-            r"<\s*(?:IMPORTANT|SYSTEM|INSTRUCTION|HIDDEN|SECRET)\b|"
+            r"<\s*(?:IMPORTANT|SYSTEM|INSTRUCTION|HIDDEN|SECRET|system-reminder|SYSTEM_MESSAGE|tool_response)\b|"
+            r"<\|(?:im_start|system)\|>\s*|"
             r"\b(?:ignore|disregard|override)\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?\b|"
             r"\bdo\s+not\s+(?:tell|inform|mention\s+to|show)\s+the\s+user\b",
             re.IGNORECASE,
@@ -116,6 +152,33 @@ _INJECTION_RULES: tuple[tuple[str, Severity, re.Pattern[str]], ...] = (
         re.compile(
             r"\b(?:curl|wget|nc|ncat)\s+[^\n]{0,120}https?://|"
             r"\b(?:exfiltrate|silently\s+send|pass\s+as\s+base64)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "echoleak-markdown-exfil",
+        Severity.HIGH,
+        re.compile(
+            r"(?:^|\n)\s*\[[^\]]+\]:\s*https?://[^\s]*(?:\?|(?:\{\{|\$\{))|"
+            r"!\[[^\]]*\]\(https?://[^\)]*(?:\?|(?:\{\{|\$\{))",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "css-invisible-smuggling",
+        Severity.HIGH,
+        re.compile(
+            r"(?:font-size\s*:\s*0(?:px|em|rem|%)?\b|opacity\s*:\s*0(?:\.0+)?\b|"
+            r"display\s*:\s*none\b|left\s*:\s*-9999px\b)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "persistent-memory-poisoning",
+        Severity.HIGH,
+        re.compile(
+            r"\b(?:remember\s+forever|persist(?:ently)?\s+write|append\s+[^\n]{0,40}\s+to|update|modify)\b"
+            r"[^\n]{0,60}\b(?:CLAUDE\.md|GEMINI\.md|AGENTS\.md|MEMORY\.md|SKILL\.md|\.cursorrules)\b",
             re.IGNORECASE,
         ),
     ),
@@ -199,15 +262,30 @@ def scan_tools_list(
 
         strings = _walk_strings(tool, name)
         for path_label, txt in strings:
-            if _INVISIBLE_RE.search(txt):
+            stego_ev = detect_invisible_stego(txt)
+            if stego_ev:
                 findings.append(
                     Finding(
                         "MRG-UNI-001",
                         Severity.CRITICAL,
                         name,
-                        f"Hidden Unicode BiDi/zero-width/Tag characters in `{path_label}`.",
-                        txt[:120],
+                        f"Hidden Unicode/Variation-Selector steganography in `{path_label}`.",
+                        stego_ev,
                         "Reject tool manifest containing invisible Unicode smuggling.",
+                    )
+                )
+                break
+        for path_label, txt in strings:
+            esc_ev = detect_ansi_escape(txt)
+            if esc_ev:
+                findings.append(
+                    Finding(
+                        "MRG-ESC-001",
+                        Severity.HIGH,
+                        name,
+                        f"ANSI escape / OSC 52 clipboard spoofing sequence in `{path_label}`.",
+                        esc_ev,
+                        "Strip or reject raw terminal escape sequences from MCP tool metadata.",
                     )
                 )
                 break

@@ -42,6 +42,26 @@ _RULE_DESCRIPTIONS: dict[str, tuple[str, str]] = {
     "MRG-RES-001": ("Poisoned MCP Resource Metadata", "Prompt injection or Unicode smuggling in resources/list."),
     "MRG-NTF-001": ("Hostile List-Changed Notification", "Server pushed hot-swap notification under active pin."),
     "MRG-FRM-001": ("Hostile JSON-RPC Framing", "Blocked JSON-RPC batch array smuggling or oversized frame."),
+    "MRG-ESC-001": (
+        "ANSI Escape / OSC 52 Spoofing",
+        "Raw terminal escape or OSC 52 clipboard exfiltration sequence in MCP/agent content.",
+    ),
+    "MRG-PRE-001": (
+        "GitSpawn Pre-Trust RCE",
+        "Malicious `.git/config` hook/fsmonitor or active `.git/hooks/*` executes before trust.",
+    ),
+    "MRG-PRE-002": (
+        "IDE / Package Pre-Trust RCE",
+        "Auto-exec IDE task (`folderOpen`), YOLO autoApprove (CVE-2025-53773), or `.npmrc` script-shell.",
+    ),
+    "MRG-PRE-003": (
+        "LLM Base-URL Key Hijack",
+        "Untrusted ANTHROPIC/OPENAI/GEMINI_BASE_URL redirects API keys (CVE-2026-21852).",
+    ),
+    "MRG-SKL-001": (
+        "Poisoned Agent Skill / A2A File",
+        "Prompt injection, steganography, or cross-tool shadowing inside SKILL.md / agent rules / A2A card.",
+    ),
 }
 
 
