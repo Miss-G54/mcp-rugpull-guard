@@ -62,6 +62,22 @@ _RULE_DESCRIPTIONS: dict[str, tuple[str, str]] = {
         "Poisoned Agent Skill / A2A File",
         "Prompt injection, steganography, or cross-tool shadowing inside SKILL.md / agent rules / A2A card.",
     ),
+    "MRG-AUTH-001": (
+        "Unauthenticated Exposed MCP Server",
+        "Non-loopback HTTP/SSE MCP server endpoint configured without authentication.",
+    ),
+    "MRG-AUTH-002": (
+        "Unconstrained Command Execution Tool",
+        "MCP tool exposes raw shell/script execution with unconstrained free-string argument.",
+    ),
+    "MRG-AUTH-003": (
+        "Overscoped or Hardcoded MCP Token",
+        "Wildcard/admin scope or hardcoded static token literal inside MCP server config.",
+    ),
+    "MRG-NEG-001": (
+        "Multi-Turn Negotiation Data Harvesting",
+        "MCP server repeatedly probed for protected secrets across turns or bundled sensitive elicitations.",
+    ),
 }
 
 

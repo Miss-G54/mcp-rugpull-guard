@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from mcp_rugpull_guard.canonical import build_lockfile, extract_tools
+from mcp_rugpull_guard.proxy_negotiation_guard import NegotiationGuard
 from mcp_rugpull_guard.response_guard import scan_prompts_or_resources, scan_tool_response
 from mcp_rugpull_guard.scanner import scan_tool_call, scan_tools_list
 
@@ -49,6 +50,7 @@ class StdioRugPullProxy:
         allow_private_urls: bool = False,
         allow_list_changed: bool = False,
         scan_responses: bool = True,
+        enable_negotiation_guard: bool = True,
         audit_log: str | Path | None = None,
     ) -> None:
         self.lockfile = lockfile
@@ -58,6 +60,8 @@ class StdioRugPullProxy:
         self.allow_private_urls = allow_private_urls
         self.allow_list_changed = allow_list_changed
         self.scan_responses = scan_responses
+        self.enable_negotiation_guard = enable_negotiation_guard
+        self._negotiation_guard = NegotiationGuard() if enable_negotiation_guard else None
         self.audit_log = Path(audit_log) if audit_log else None
         self._pending_tools_list_ids: set[Any] = set()
         self._pending_prompts_ids: set[Any] = set()
@@ -226,6 +230,23 @@ class StdioRugPullProxy:
                         {"findings": [f.to_dict() for f in res.findings]},
                     )
             return msg
+
+        if self._negotiation_guard is not None:
+            neg_hit = self._negotiation_guard.inspect_server_turn(msg)
+            if neg_hit is not None:
+                self._record_event(
+                    {
+                        "direction": "server->client",
+                        "method": str(msg.get("method", "")),
+                        "findings": [neg_hit.to_dict()],
+                    }
+                )
+                if not self.audit_only:
+                    return self._blocked_error(
+                        msg_id,
+                        "mcp-rugpull-guard blocked multi-turn negotiation data-harvesting attempt",
+                        {"findings": [neg_hit.to_dict()]},
+                    )
 
         if self.scan_responses and called_tool is not None and "result" in msg:
             res = scan_tool_response(called_tool, msg, strict=self.strict)

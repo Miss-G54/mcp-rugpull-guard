@@ -317,6 +317,9 @@ def scan_tools_list(
                     "Remove cross-tool override directives from MCP tool metadata.",
                 )
             )
+        from mcp_rugpull_guard.auth_exposure_audit import audit_unconstrained_exec_tool
+
+        audit_unconstrained_exec_tool(tool, findings)
 
     drift_dict: dict[str, Any] = {}
     if lockfile is not None:

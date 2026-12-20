@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from mcp_rugpull_guard.auth_exposure_audit import audit_server_auth_exposure
 from mcp_rugpull_guard.canonical import LockDiff
 from mcp_rugpull_guard.scanner import (
     _INVISIBLE_RE,
@@ -289,6 +290,7 @@ def scan_mcp_config(
         _check_command_injection(name, cfg, findings)
         _check_endpoints(name, cfg, findings)
         _check_env(name, cfg, findings)
+        audit_server_auth_exposure(name, cfg, findings)
 
     drift_dict: dict[str, Any] = {}
     if lockfile is not None:
