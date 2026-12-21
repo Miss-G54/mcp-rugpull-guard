@@ -148,7 +148,8 @@ class StdioRugPullProxy:
                     self._pending_resources_ids.add(msg_id)
 
         if method == "tools/call":
-            params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+            raw_params = msg.get("params")
+            params: dict[str, Any] = raw_params if isinstance(raw_params, dict) else {}
             tool_name = str(params.get("name", ""))
             args = params.get("arguments", {})
             res = scan_tool_call(

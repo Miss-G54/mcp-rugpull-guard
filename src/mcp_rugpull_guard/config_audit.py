@@ -106,7 +106,8 @@ def save_config_lockfile(path: str | Path, lockfile: dict[str, Any]) -> Path:
 
 def diff_config_against_lockfile(payload: Any, lockfile: dict[str, Any]) -> LockDiff:
     """Compare live MCP server configs against a pinned config lockfile."""
-    pinned = lockfile.get("servers") if isinstance(lockfile.get("servers"), dict) else {}
+    raw_servers = lockfile.get("servers")
+    pinned: dict[str, Any] = raw_servers if isinstance(raw_servers, dict) else {}
     live = {name: canonical_server_config_digest(name, cfg) for name, cfg in extract_mcp_servers(payload).items()}
     added: dict[str, str] = {}
     modified: dict[str, tuple[str, str]] = {}

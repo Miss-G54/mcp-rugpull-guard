@@ -97,7 +97,8 @@ def save_lockfile(path: str | Path, lockfile: dict[str, Any]) -> Path:
 
 def diff_against_lockfile(tools: Sequence[dict[str, Any]], lockfile: dict[str, Any]) -> LockDiff:
     """Compare live MCP tools against pinned SHA-256 lockfile digests."""
-    pinned = lockfile.get("tools") if isinstance(lockfile.get("tools"), dict) else {}
+    raw_tools = lockfile.get("tools")
+    pinned: dict[str, Any] = raw_tools if isinstance(raw_tools, dict) else {}
     live = {str(t.get("name", "")).strip(): canonical_tool_digest(t) for t in tools if str(t.get("name", "")).strip()}
     added: dict[str, str] = {}
     modified: dict[str, tuple[str, str]] = {}
