@@ -31,6 +31,7 @@ from mcp_rugpull_guard.honey_tripwires import (
 )
 from mcp_rugpull_guard.pretrust_audit import audit_workspace
 from mcp_rugpull_guard.proxy import run_stdio_proxy
+from mcp_rugpull_guard.rule_catalog import format_rules_text, list_rules
 from mcp_rugpull_guard.sarif import findings_to_sarif
 from mcp_rugpull_guard.scanner import ScanResult, scan_tools_list
 
@@ -133,6 +134,20 @@ def _build_parser() -> argparse.ArgumentParser:
     p_hchk.add_argument("--strict", action="store_true", help="Fail on WARN findings.")
     p_hchk.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON report.")
     p_hchk.add_argument("--sarif", action="store_true", help="Emit SARIF 2.1.0 report.")
+
+    p_rules = sub.add_parser("rules", help="List all canonical MRG-* rules & AXIOM-MCP-* verdict axioms.")
+    p_rules.add_argument(
+        "--category",
+        default="",
+        help="Filter by category (e.g. tool_schema, mcp_config, runtime_proxy).",
+    )
+    p_rules.add_argument(
+        "--severity",
+        default="",
+        help="Filter by severity (critical, high, warn, info) or SARIF level.",
+    )
+    p_rules.add_argument("--no-axioms", action="store_true", help="Omit proof-carrying AXIOM-MCP-* verdict axioms.")
+    p_rules.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON catalog.")
     return p
 
 
@@ -279,6 +294,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"[VALID] {args.manifest}: profile={raw.get('profile', 'neutral')} "
                 f"tools={len(raw.get('honey_tools', []))} canaries={len(raw.get('honey_canaries', []))}"
             )
+        return 0
+
+    if args.command == "rules":
+        cat = list_rules(
+            category=args.category,
+            severity=args.severity,
+            include_axioms=not args.no_axioms,
+        )
+        if args.as_json:
+            print(json.dumps(cat, indent=2))
+        else:
+            print(format_rules_text(cat))
         return 0
 
     return 2

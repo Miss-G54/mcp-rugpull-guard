@@ -35,6 +35,17 @@ from mcp_rugpull_guard.html_comment_audit import (
 )
 from mcp_rugpull_guard.pretrust_audit import audit_workspace
 from mcp_rugpull_guard.response_guard import scan_prompts_or_resources, scan_tool_response
+from mcp_rugpull_guard.rule_catalog import (
+    AXIOM_CATALOG,
+    CATEGORIES,
+    RULE_CATALOG,
+    SARIF_RULE_DESCRIPTIONS,
+    AxiomSpec,
+    RuleSpec,
+    format_rules_text,
+    get_rule,
+    list_rules,
+)
 from mcp_rugpull_guard.sarif import findings_to_sarif
 from mcp_rugpull_guard.scanner import (
     Finding,
@@ -46,14 +57,20 @@ from mcp_rugpull_guard.scanner import (
     scan_tools_list,
 )
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
 __all__ = [
+    "AXIOM_CATALOG",
+    "AxiomSpec",
+    "CATEGORIES",
     "Finding",
     "HoneyCanary",
     "HoneyTool",
     "HoneyTripwireEngine",
     "HoneyTripwireResult",
     "LockDiff",
+    "RULE_CATALOG",
+    "RuleSpec",
+    "SARIF_RULE_DESCRIPTIONS",
     "ScanResult",
     "Severity",
     "VerdictAxiom",
@@ -74,7 +91,10 @@ __all__ = [
     "extract_tools",
     "extract_unfenced_html_comments",
     "findings_to_sarif",
+    "format_rules_text",
     "generate_honey_manifest",
+    "get_rule",
+    "list_rules",
     "load_honey_manifest",
     "save_honey_manifest",
     "scan_html_comment_injections",

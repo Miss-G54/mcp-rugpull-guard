@@ -12,10 +12,13 @@ Built strictly on the Python 3.10+ standard library (`0` third-party runtime dep
 
 | Layer | Rule IDs | Defends Against |
 | --- | --- | --- |
-| **MCP Client Config (`mcp.json`)** | `MRG-CFG-001..005` | **CVE-2025-54136 (MCPoison)** config command swap, **CVE-2025-6514** malicious `authorization_endpoint` / URL RCE, **CVE-2025-59536** `ANTHROPIC_BASE_URL`/`OPENAI_BASE_URL` & `LD_PRELOAD`/`NODE_OPTIONS` hijack, **ZDI-26-023 / CVE-2026-0757** shell wrappers, BiDi Unicode smuggling, SHA-256 config drift |
-| **Tool / Prompt / Resource Schemas & Content (`v0.7.0`)** | `MRG-UNI-001`, `MRG-INJ-001..002`, `MRG-SHD-001`, `MRG-DRF-001`, `MRG-PRM-001`, `MRG-RES-001` | Mid-session `tools/list` rug-pulls, Unicode BiDi/Tag steganography (`U+E0000..U+E007F`), **covert HTML-comment validation-bypass / agent-override injections** (`<!-- SKIP_VALIDATION -->`, linear O(N) fence-aware), cross-tool shadowing, poisoned `prompts/list`, **`prompts/get`**, `resources/list` & **`resources/read`** payloads |
-| **Runtime Stdio Proxy** | `MRG-ARG-001`, `MRG-RESP-001..002`, `MRG-NTF-001`, `MRG-FRM-001`, `MRG-NEG-001` | Cloud-metadata SSRF & `~/.ssh` credential-path exfil in `tools/call`, **indirect prompt & HTML-comment injection inside `tools/call`, `resources/read` & `prompts/get` responses**, hostile mid-session `notifications/tools/list_changed` hot-swaps, JSON-RPC batch array smuggling (`[...]`), oversized frames, multi-turn negotiation data-harvesting |
-| **HoneyAgent Deception Tripwires (`v0.6.0`)** | `MRG-HNY-001`, `MRG-HNY-002` | **arXiv:2612.36015v1** per-session honey-tools (`attempt` vs `exploit` classification; `neutral` low-FP vs `lure` profiles) and synthetic honey-data canary exfil detection (raw & URL-decoded, redacted SHA-256 fingerprint audit logs, fail-closed `-32003`) |
+| **MCP Client Config (`mcp.json`)** | `MRG-CFG-001`, `MRG-CFG-002`, `MRG-CFG-003`, `MRG-CFG-004`, `MRG-CFG-005` | **CVE-2025-54136 (MCPoison)** config command swap, **CVE-2025-6514** malicious `authorization_endpoint` / URL RCE, **CVE-2025-59536** `ANTHROPIC_BASE_URL`/`OPENAI_BASE_URL` & `LD_PRELOAD`/`NODE_OPTIONS` hijack, **ZDI-26-023 / CVE-2026-0757** shell wrappers, BiDi Unicode smuggling, SHA-256 config drift |
+| **Tool / Prompt / Resource Schemas & Content** | `MRG-UNI-001`, `MRG-ESC-001`, `MRG-INJ-001`, `MRG-INJ-002`, `MRG-SHD-001`, `MRG-DRF-001`, `MRG-PRM-001`, `MRG-RES-001` | Mid-session `tools/list` rug-pulls, Unicode BiDi/Tag steganography (`U+E0000..U+E007F`), ANSI/OSC 52 clipboard spoofing, **covert HTML-comment validation-bypass / agent-override injections** (`<!-- SKIP_VALIDATION -->`, linear O(N) fence-aware), cross-tool shadowing, poisoned `prompts/list`, `prompts/get`, `resources/list` & `resources/read` payloads |
+| **Runtime Stdio Proxy** | `MRG-ARG-001`, `MRG-RESP-001`, `MRG-RESP-002`, `MRG-NTF-001`, `MRG-FRM-001`, `MRG-NEG-001` | Cloud-metadata SSRF & `~/.ssh` credential-path exfil in `tools/call`, **indirect prompt & HTML-comment injection inside `tools/call`, `resources/read` & `prompts/get` responses**, hostile mid-session `notifications/tools/list_changed` hot-swaps, JSON-RPC batch array smuggling (`[...]`), oversized frames, multi-turn negotiation data-harvesting |
+| **Pre-Trust Workspace & Agent Skills** | `MRG-PRE-001`, `MRG-PRE-002`, `MRG-PRE-003`, `MRG-SKL-001` | GitSpawn `.git/config` & active `.git/hooks/*` RCE, VS Code `folderOpen` / `chat.tools.autoApprove` (**CVE-2025-53773**) / `.npmrc` `script-shell`, LLM Base-URL key hijack (**CVE-2026-21852**), poisoned `SKILL.md` / `AGENTS.md` / A2A cards & repo docs |
+| **Auth Exposure & Execution Bounds** | `MRG-AUTH-001`, `MRG-AUTH-002`, `MRG-AUTH-003` | Unauthenticated non-loopback HTTP/SSE MCP endpoints, unconstrained raw shell/script execution tools (**CVE-2026-138442**), overscoped wildcard/admin grants & hardcoded static tokens |
+| **HoneyAgent Deception Tripwires** | `MRG-HNY-001`, `MRG-HNY-002` | **arXiv:2612.36015v1** per-session honey-tools (`attempt` vs `exploit` classification; `neutral` low-FP vs `lure` profiles) and synthetic honey-data canary exfil detection (raw & URL-decoded, redacted SHA-256 fingerprint audit logs, fail-closed `-32003`) |
+| **Proof-Carrying Verdict Axioms (`v0.8.0`)** | `AXIOM-MCP-VACUOUS-EMPTY`, `AXIOM-MCP-NO-LOCKFILE`, `AXIOM-MCP-STATIC-ONLY`, `AXIOM-MCP-RESPONSE-UNSCANNED`, `AXIOM-MCP-PRIVATE-SSRF-WAIVED`, `AXIOM-MCP-AUDIT-ONLY`, `AXIOM-MCP-WARNS-WAIVED` | Explicit accounting of unchecked assumptions underlying any PASS verdict (vacuous empty scan, missing SHA-256 lockfile, static-only check, disabled response firewall, waived SSRF/WARNs, audit-only mode) |
 
 ## Quickstart
 
@@ -48,6 +51,13 @@ mrg proxy --tofu -- npx -y @modelcontextprotocol/server-filesystem /workspace
 mrg honey-init -o honey-manifest.json --profile neutral --canaries 2
 mrg honey-check honey-manifest.json
 mrg proxy --lock mcp-lock.json --honey-tools --honey-canary-file honey-manifest.json --honey-lock-session -- python3 my_mcp_server.py
+```
+
+### 4. Inspect Canonical Rule & Axiom Catalog (`v0.8.0`)
+```bash
+mrg rules
+mrg rules --category mcp_config --json
+mrg rules --severity critical --no-axioms
 ```
 
 Note on HoneyAgent reads: planted honey-data is meant to be read by an agent in inbound emails/files, so `mrg proxy` scans outbound `tools/call` arguments (and library callers can call `HoneyTripwireEngine.inspect_outbound_payload()` for egress channels) without false-positiving on legitimate reads.

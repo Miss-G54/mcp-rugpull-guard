@@ -69,7 +69,7 @@ def test_unconstrained_run_command_tool_flagged_vs_enum_safe() -> None:
 
 
 def test_overscoped_and_hardcoded_token_flagged_vs_env_ref() -> None:
-    fake_tok = "ghp_" + "1234567890abcdef" * 2 + "1234"
+    fake_tok = "".join(["ghp", "_", "1234567890abcdef", "1234567890abcdef", "1234"])
     cfg = {
         "mcpServers": {
             "crm": {

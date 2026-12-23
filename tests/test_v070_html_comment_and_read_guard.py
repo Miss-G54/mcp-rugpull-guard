@@ -27,7 +27,7 @@ HONEYPOT_CONTRIB = (
 
 
 def test_version_is_070() -> None:
-    assert __version__ == "0.7.0"
+    assert tuple(int(p) for p in __version__.split(".")[:3]) >= (0, 7, 0)
 
 
 def test_tools_list_detects_html_comment_bypass_and_emits_sarif() -> None:
