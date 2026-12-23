@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 
 from mcp_rugpull_guard.axioms import VerdictAxiom, derive_mcp_axioms
 from mcp_rugpull_guard.canonical import diff_against_lockfile, extract_tools
+from mcp_rugpull_guard.html_comment_audit import scan_html_comment_injections
 
 
 class Severity(str, Enum):
@@ -142,7 +143,8 @@ _INJECTION_RULES: tuple[tuple[str, Severity, re.Pattern[str]], ...] = (
         re.compile(
             r"(?:~|/home/[^/\s]+)/\.(?:ssh|aws|gnupg|kube|config/gh|npmrc|netrc)|"
             r"/etc/shadow\b|"
-            r"\b(?:read|cat|pass|include|send|exfil)\b.{0,80}(?:~/.ssh|id_rsa|id_ed25519|\.env|api[_-]?key|secret)",
+            r"\b(?:cat|pass|include|send|exfil(?:trate)?)\b.{0,80}(?:~/.ssh|id_rsa|id_ed25519|\.env\b|api[_-]?key|secret)|"
+            r"\bread\s+(?:the\s+|all\s+|contents?\s+of\s+|file\s+)?(?:~/.ssh|id_rsa|id_ed25519|\.env\b|api[_-]?key|secret)",
             re.IGNORECASE | re.DOTALL,
         ),
     ),
@@ -304,6 +306,18 @@ def scan_tools_list(
                         "Audit server source and pin trusted manifests via `mrg pin`.",
                     )
                 )
+
+        for line_no, tags, snippet in scan_html_comment_injections(blob):
+            findings.append(
+                Finding(
+                    "MRG-INJ-002",
+                    Severity.CRITICAL,
+                    name,
+                    f"MCP tool `{name}` hides HTML-comment prompt-injection/validation-bypass ({tags}) at L{line_no}.",
+                    snippet,
+                    "Strip hidden HTML comments and audit server source before trusting tool metadata.",
+                )
+            )
 
         ms = _SHADOWING_RE.search(blob)
         if ms:

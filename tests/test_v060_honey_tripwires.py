@@ -24,7 +24,7 @@ from mcp_rugpull_guard.scanner import Severity
 
 
 def test_version_bumped_to_060() -> None:
-    assert __version__ == "0.6.0"
+    assert tuple(int(p) for p in __version__.split(".")[:2]) >= (0, 6)
 
 
 def test_manifest_generation_deterministic_and_valid(tmp_path: Path) -> None:

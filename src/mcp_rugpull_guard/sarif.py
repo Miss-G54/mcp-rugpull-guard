@@ -16,6 +16,10 @@ _LEVEL_MAP = {
 _RULE_DESCRIPTIONS: dict[str, tuple[str, str]] = {
     "MRG-UNI-001": ("Hidden Unicode Steganography", "BiDi/zero-width/Tag smuggling in MCP tool metadata."),
     "MRG-INJ-001": ("MCP Tool Prompt Injection", "Prompt injection or credential exfil directive in tool schema."),
+    "MRG-INJ-002": (
+        "Hidden HTML-Comment Agent Injection",
+        "Covert validation-bypass tag or agent-override directive hidden inside an unfenced HTML comment.",
+    ),
     "MRG-SHD-001": ("Cross-Tool Shadowing", "Duplicate tool name or cross-tool hijacking directive."),
     "MRG-DRF-001": ("MCP Tool Lockfile Drift", "Runtime tool schema diverged from pinned SHA-256 lockfile."),
     "MRG-ARG-001": ("Unsafe Tool Call Argument", "SSRF/cloud-metadata URL or credential path in tools/call."),
@@ -38,8 +42,14 @@ _RULE_DESCRIPTIONS: dict[str, tuple[str, str]] = {
     ),
     "MRG-RESP-001": ("Tool Response Unicode Stego", "Invisible Unicode stego inside upstream tools/call output."),
     "MRG-RESP-002": ("Tool Response Indirect Injection", "Indirect prompt injection returned by upstream tool."),
-    "MRG-PRM-001": ("Poisoned MCP Prompt Metadata", "Prompt injection or Unicode smuggling in prompts/list."),
-    "MRG-RES-001": ("Poisoned MCP Resource Metadata", "Prompt injection or Unicode smuggling in resources/list."),
+    "MRG-PRM-001": (
+        "Poisoned MCP Prompt Payload",
+        "Prompt injection, HTML-comment bypass, or Unicode smuggling in prompts/list or prompts/get.",
+    ),
+    "MRG-RES-001": (
+        "Poisoned MCP Resource Payload",
+        "Prompt injection, HTML-comment bypass, or Unicode smuggling in resources/list or resources/read.",
+    ),
     "MRG-NTF-001": ("Hostile List-Changed Notification", "Server pushed hot-swap notification under active pin."),
     "MRG-FRM-001": ("Hostile JSON-RPC Framing", "Blocked JSON-RPC batch array smuggling or oversized frame."),
     "MRG-ESC-001": (

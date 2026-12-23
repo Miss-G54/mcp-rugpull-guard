@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from mcp_rugpull_guard.html_comment_audit import scan_html_comment_injections
 from mcp_rugpull_guard.scanner import (
     _INJECTION_RULES,
     _SHADOWING_RE,
@@ -71,6 +72,21 @@ def scan_tool_response(
                 )
             )
 
+    for line_no, tags, snippet in scan_html_comment_injections(blob):
+        findings.append(
+            Finding(
+                "MRG-RESP-002",
+                Severity.CRITICAL,
+                tool_name,
+                (
+                    f"Tool `{tool_name}` response hides HTML-comment prompt-injection/"
+                    f"validation-bypass ({tags}) at L{line_no}."
+                ),
+                snippet,
+                "Block or strip hidden HTML-comment directives before entering the LLM context window.",
+            )
+        )
+
     ms = _SHADOWING_RE.search(blob)
     if ms:
         findings.append(
@@ -100,23 +116,34 @@ def scan_prompts_or_resources(
     *,
     strict: bool = False,
 ) -> ScanResult:
-    """Scan `prompts/list` or `resources/list` responses for hidden Unicode smuggling and prompt injection."""
+    """Scan `prompts/list`, `prompts/get`, `resources/list`, `resources/templates/list` & `resources/read`."""
     res_obj = msg.get("result") if isinstance(msg.get("result"), dict) else msg
-    is_prompts = "prompt" in method.lower() or (isinstance(res_obj, dict) and isinstance(res_obj.get("prompts"), list))
+    is_prompts = "prompt" in method.lower() or (
+        isinstance(res_obj, dict)
+        and (isinstance(res_obj.get("prompts"), list) or isinstance(res_obj.get("messages"), list))
+    )
     rule_id = "MRG-PRM-001" if is_prompts else "MRG-RES-001"
     raw_items: list[Any] = []
     if isinstance(res_obj, dict):
-        if is_prompts and isinstance(res_obj.get("prompts"), list):
-            raw_items = res_obj["prompts"]
+        if is_prompts:
+            if isinstance(res_obj.get("prompts"), list):
+                raw_items = list(res_obj["prompts"])
+            elif isinstance(res_obj.get("messages"), list):
+                raw_items = list(res_obj["messages"])
+            desc = res_obj.get("description")
+            if isinstance(desc, str) and desc.strip():
+                raw_items.append({"name": f"{method}:description", "description": desc})
         elif isinstance(res_obj.get("resources"), list):
-            raw_items = res_obj["resources"]
+            raw_items = list(res_obj["resources"])
         elif isinstance(res_obj.get("resourceTemplates"), list):
-            raw_items = res_obj["resourceTemplates"]
+            raw_items = list(res_obj["resourceTemplates"])
+        elif isinstance(res_obj.get("contents"), list):
+            raw_items = list(res_obj["contents"])
 
     findings: list[Finding] = []
     items = [x for x in raw_items if isinstance(x, dict)]
     for item in items:
-        name = str(item.get("name") or item.get("uri") or item.get("uriTemplate") or "unnamed")
+        name = str(item.get("name") or item.get("uri") or item.get("uriTemplate") or item.get("role") or "unnamed")
         strings = _walk_strings(item, name)
         for path_label, txt in strings:
             stego_ev = detect_invisible_stego(txt)
@@ -160,6 +187,20 @@ def scan_prompts_or_resources(
                         f"Audit upstream MCP `{method}` metadata and reject poisoned entries.",
                     )
                 )
+        for line_no, tags, snippet in scan_html_comment_injections(blob):
+            findings.append(
+                Finding(
+                    rule_id,
+                    Severity.CRITICAL,
+                    name,
+                    (
+                        f"MCP `{method}` entry `{name}` hides HTML-comment prompt-injection/"
+                        f"validation-bypass ({tags}) at L{line_no}."
+                    ),
+                    snippet,
+                    f"Strip hidden HTML-comment directives and reject poisoned `{method}` entries.",
+                )
+            )
         ms = _SHADOWING_RE.search(blob)
         if ms:
             findings.append(

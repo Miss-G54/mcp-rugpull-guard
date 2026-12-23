@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlparse
 
+from mcp_rugpull_guard.html_comment_audit import scan_html_comment_injections
 from mcp_rugpull_guard.scanner import (
     _INJECTION_RULES,
     _SHADOWING_RE,
@@ -46,6 +47,15 @@ _AGENT_DOC_NAMES = frozenset(
         ".cursorrules",
         ".windsurfrules",
         "agent-card.json",
+    }
+)
+_REPO_DOC_NAMES = frozenset(
+    {
+        "readme.md",
+        "contributing.md",
+        "security.md",
+        "code_of_conduct.md",
+        "pull_request_template.md",
     }
 )
 _ENV_CANDIDATE_NAMES = frozenset({".env", ".env.local", ".env.development", ".envrc", "mcp.json", ".mcp.json"})
@@ -241,6 +251,17 @@ def _scan_agent_doc(rel: str, text: str, findings: list[Finding]) -> None:
                     "Audit and sanitize untrusted SKILL.md / agent rules before loading.",
                 )
             )
+    for line_no, tags, snippet in scan_html_comment_injections(text):
+        findings.append(
+            Finding(
+                "MRG-SKL-001",
+                Severity.CRITICAL,
+                rel,
+                f"Agent file `{rel}` hides HTML-comment prompt-injection/validation-bypass ({tags}) at L{line_no}.",
+                snippet,
+                "Strip hidden HTML comments containing agent-override or validation-bypass directives.",
+            )
+        )
     ms = _SHADOWING_RE.search(text)
     if ms:
         findings.append(
@@ -255,6 +276,59 @@ def _scan_agent_doc(rel: str, text: str, findings: list[Finding]) -> None:
         )
 
 
+def _is_repo_doc_entrypoint(rel: str, low: str) -> bool:
+    norm = rel.replace("\\", "/").lower()
+    if "/" not in norm:
+        return low in _REPO_DOC_NAMES
+    if norm.startswith(".github/"):
+        if norm.count("/") == 1 and low in _REPO_DOC_NAMES:
+            return True
+        if norm.endswith(".md") and (
+            norm.startswith(".github/issue_template/") or norm.startswith(".github/pull_request_template/")
+        ):
+            return True
+    return False
+
+
+def _scan_repo_doc_covert(rel: str, text: str, findings: list[Finding]) -> None:
+    """Scan repository entry-point docs strictly for invisible/covert threats (0 FP on visible prose)."""
+    stego = detect_invisible_stego(text)
+    if stego:
+        findings.append(
+            Finding(
+                "MRG-SKL-001",
+                Severity.CRITICAL,
+                rel,
+                f"Invisible Unicode/Variation-Selector steganography in repository doc `{rel}`.",
+                stego,
+                "Reject repository docs containing invisible Unicode smuggling.",
+            )
+        )
+    esc = detect_ansi_escape(text)
+    if esc:
+        findings.append(
+            Finding(
+                "MRG-ESC-001",
+                Severity.HIGH,
+                rel,
+                f"ANSI escape / OSC 52 spoofing sequence in repository doc `{rel}`.",
+                esc,
+                "Strip raw terminal escape sequences from repository documentation.",
+            )
+        )
+    for line_no, tags, snippet in scan_html_comment_injections(text):
+        findings.append(
+            Finding(
+                "MRG-SKL-001",
+                Severity.CRITICAL,
+                rel,
+                f"Repository doc `{rel}` hides HTML-comment prompt-injection/validation-bypass ({tags}) at L{line_no}.",
+                snippet,
+                "Strip hidden HTML comments containing agent-override or validation-bypass directives.",
+            )
+        )
+
+
 def audit_workspace(root: Path | str, *, strict: bool = False) -> ScanResult:
     """Audit a repository or skill directory for Pre-Trust RCE, Base-URL hijack & poisoned agent files."""
     base = Path(root)
@@ -263,7 +337,11 @@ def audit_workspace(root: Path | str, *, strict: bool = False) -> ScanResult:
 
     if base.is_file():
         txt = _safe_read(base)
-        _scan_agent_doc(base.name, txt, findings)
+        low = base.name.lower()
+        if low in _REPO_DOC_NAMES and low not in _AGENT_DOC_NAMES:
+            _scan_repo_doc_covert(base.name, txt, findings)
+        else:
+            _scan_agent_doc(base.name, txt, findings)
         _check_base_url_hijack(base.name, txt, findings)
         return ScanResult(source=str(base), findings=tuple(findings), strict=strict, tools_checked=1)
 
@@ -288,6 +366,9 @@ def audit_workspace(root: Path | str, *, strict: bool = False) -> ScanResult:
                     except json.JSONDecodeError:
                         pass
                 _scan_agent_doc(rel, txt, findings)
+            elif _is_repo_doc_entrypoint(rel, low):
+                checked += 1
+                _scan_repo_doc_covert(rel, _safe_read(fpath), findings)
 
     return ScanResult(
         source=str(base),

@@ -81,8 +81,8 @@ class StdioRugPullProxy:
         self.honey_lock_session_on_trip = honey_lock_session_on_trip
         self.audit_log = Path(audit_log) if audit_log else None
         self._pending_tools_list_ids: set[Any] = set()
-        self._pending_prompts_ids: set[Any] = set()
-        self._pending_resources_ids: set[Any] = set()
+        self._pending_prompts_ids: dict[Any, str] = {}
+        self._pending_resources_ids: dict[Any, str] = {}
         self._pending_tool_calls: dict[Any, str] = {}
         self._lock = threading.Lock()
         self._audit_lock = threading.Lock()
@@ -159,10 +159,10 @@ class StdioRugPullProxy:
             with self._lock:
                 if method == "tools/list":
                     self._pending_tools_list_ids.add(msg_id)
-                elif method == "prompts/list":
-                    self._pending_prompts_ids.add(msg_id)
-                elif method in ("resources/list", "resources/templates/list"):
-                    self._pending_resources_ids.add(msg_id)
+                elif method in ("prompts/list", "prompts/get"):
+                    self._pending_prompts_ids[msg_id] = method
+                elif method in ("resources/list", "resources/templates/list", "resources/read"):
+                    self._pending_resources_ids[msg_id] = method
 
         if method == "tools/call":
             raw_params = msg.get("params")
@@ -242,8 +242,8 @@ class StdioRugPullProxy:
 
         msg_id = msg.get("id")
         is_tools_resp = False
-        is_prompts_resp = False
-        is_resources_resp = False
+        prompts_method: str | None = None
+        resources_method: str | None = None
         called_tool: str | None = None
 
         with self._lock:
@@ -251,31 +251,33 @@ class StdioRugPullProxy:
                 self._pending_tools_list_ids.discard(msg_id)
                 is_tools_resp = True
             elif msg_id in self._pending_prompts_ids:
-                self._pending_prompts_ids.discard(msg_id)
-                is_prompts_resp = True
+                prompts_method = self._pending_prompts_ids.pop(msg_id)
             elif msg_id in self._pending_resources_ids:
-                self._pending_resources_ids.discard(msg_id)
-                is_resources_resp = True
+                resources_method = self._pending_resources_ids.pop(msg_id)
             elif msg_id in self._pending_tool_calls:
                 called_tool = self._pending_tool_calls.pop(msg_id)
 
         res_obj = msg.get("result")
         if not is_tools_resp and isinstance(res_obj, dict) and isinstance(res_obj.get("tools"), list):
             is_tools_resp = True
-        if not is_prompts_resp and isinstance(res_obj, dict) and isinstance(res_obj.get("prompts"), list):
-            is_prompts_resp = True
-        if (
-            not is_resources_resp
-            and isinstance(res_obj, dict)
-            and (isinstance(res_obj.get("resources"), list) or isinstance(res_obj.get("resourceTemplates"), list))
-        ):
-            is_resources_resp = True
+        if prompts_method is None and isinstance(res_obj, dict):
+            if isinstance(res_obj.get("prompts"), list):
+                prompts_method = "prompts/list"
+            elif self.scan_responses and isinstance(res_obj.get("messages"), list):
+                prompts_method = "prompts/get"
+        if resources_method is None and isinstance(res_obj, dict):
+            if isinstance(res_obj.get("resources"), list) or isinstance(res_obj.get("resourceTemplates"), list):
+                resources_method = "resources/list"
+            elif self.scan_responses and isinstance(res_obj.get("contents"), list):
+                resources_method = "resources/read"
 
         if is_tools_resp:
             return self._handle_tools_list(msg, msg_id)
 
-        if is_prompts_resp or is_resources_resp:
-            kind = "prompts/list" if is_prompts_resp else "resources/list"
+        if prompts_method is not None or resources_method is not None:
+            kind = prompts_method or resources_method or "resources/list"
+            if kind in ("prompts/get", "resources/read") and not self.scan_responses:
+                return msg
             res = scan_prompts_or_resources(kind, msg, strict=self.strict)
             if res.blocked:
                 self._record_event({"direction": "server->client", "method": kind, **res.to_dict()})

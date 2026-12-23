@@ -28,6 +28,11 @@ from mcp_rugpull_guard.honey_tripwires import (
     save_honey_manifest,
     validate_honey_manifest,
 )
+from mcp_rugpull_guard.html_comment_audit import (
+    detect_html_comment_injection,
+    extract_unfenced_html_comments,
+    scan_html_comment_injections,
+)
 from mcp_rugpull_guard.pretrust_audit import audit_workspace
 from mcp_rugpull_guard.response_guard import scan_prompts_or_resources, scan_tool_response
 from mcp_rugpull_guard.sarif import findings_to_sarif
@@ -41,7 +46,7 @@ from mcp_rugpull_guard.scanner import (
     scan_tools_list,
 )
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 __all__ = [
     "Finding",
     "HoneyCanary",
@@ -61,15 +66,18 @@ __all__ = [
     "canonical_tool_digest",
     "derive_mcp_axioms",
     "detect_ansi_escape",
+    "detect_html_comment_injection",
     "detect_invisible_stego",
     "diff_against_lockfile",
     "diff_config_against_lockfile",
     "extract_mcp_servers",
     "extract_tools",
+    "extract_unfenced_html_comments",
     "findings_to_sarif",
     "generate_honey_manifest",
     "load_honey_manifest",
     "save_honey_manifest",
+    "scan_html_comment_injections",
     "scan_mcp_config",
     "scan_prompts_or_resources",
     "scan_tool_call",
