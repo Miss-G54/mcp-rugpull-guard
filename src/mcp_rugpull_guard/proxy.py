@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from mcp_rugpull_guard.canonical import build_lockfile, extract_tools
+from mcp_rugpull_guard.honey_tripwires import HoneyTripwireEngine
 from mcp_rugpull_guard.proxy_negotiation_guard import NegotiationGuard
 from mcp_rugpull_guard.response_guard import scan_prompts_or_resources, scan_tool_response
 from mcp_rugpull_guard.scanner import scan_tool_call, scan_tools_list
@@ -51,6 +52,12 @@ class StdioRugPullProxy:
         allow_list_changed: bool = False,
         scan_responses: bool = True,
         enable_negotiation_guard: bool = True,
+        honey_engine: HoneyTripwireEngine | None = None,
+        honey_tools: bool = False,
+        honey_canary_file: str | Path | None = None,
+        honey_profile: str = "neutral",
+        inject_honey_tools: bool | None = None,
+        honey_lock_session_on_trip: bool = False,
         audit_log: str | Path | None = None,
     ) -> None:
         self.lockfile = lockfile
@@ -62,6 +69,16 @@ class StdioRugPullProxy:
         self.scan_responses = scan_responses
         self.enable_negotiation_guard = enable_negotiation_guard
         self._negotiation_guard = NegotiationGuard() if enable_negotiation_guard else None
+        if honey_engine is not None:
+            self.honey_engine: HoneyTripwireEngine | None = honey_engine
+        elif honey_canary_file is not None:
+            self.honey_engine = HoneyTripwireEngine.from_manifest_file(honey_canary_file)
+        elif honey_tools:
+            self.honey_engine = HoneyTripwireEngine.with_defaults(profile=honey_profile)
+        else:
+            self.honey_engine = None
+        self.inject_honey_tools = bool(honey_tools) if inject_honey_tools is None else inject_honey_tools
+        self.honey_lock_session_on_trip = honey_lock_session_on_trip
         self.audit_log = Path(audit_log) if audit_log else None
         self._pending_tools_list_ids: set[Any] = set()
         self._pending_prompts_ids: set[Any] = set()
@@ -152,6 +169,44 @@ class StdioRugPullProxy:
             params: dict[str, Any] = raw_params if isinstance(raw_params, dict) else {}
             tool_name = str(params.get("name", ""))
             args = params.get("arguments", {})
+            if self.honey_engine is not None:
+                if self.honey_lock_session_on_trip and self.honey_engine.session_compromised:
+                    self._record_event(
+                        {
+                            "direction": "client->server",
+                            "method": "tools/call",
+                            "rule_id": "MRG-HNY-002",
+                            "session_id": self.honey_engine.session_id,
+                            "session_locked": True,
+                            "tool_name": tool_name,
+                            "message": f"Blocked `{tool_name}`: session locked after HoneyAgent compromise.",
+                        }
+                    )
+                    if not self.audit_only:
+                        return None, self._blocked_error(
+                            msg_id,
+                            f"mcp-rugpull-guard blocked `{tool_name}`: session locked after HoneyAgent tripwire",
+                            {"rule_id": "MRG-HNY-002", "session_locked": True},
+                        )
+                hny_res = self.honey_engine.inspect_tool_call(tool_name, args)
+                if hny_res.triggered:
+                    self._record_event(
+                        {
+                            "direction": "client->server",
+                            "method": "tools/call",
+                            **hny_res.to_audit_dict(),
+                        }
+                    )
+                    if not self.audit_only:
+                        return None, self._blocked_error(
+                            msg_id,
+                            f"mcp-rugpull-guard HoneyAgent tripwire blocked `{tool_name}` ({hny_res.stage})",
+                            {
+                                "honey_stage": hny_res.stage,
+                                "tripwire_kind": hny_res.tripwire_kind,
+                                "findings": [f.to_dict() for f in hny_res.findings],
+                            },
+                        )
             res = scan_tool_call(
                 tool_name,
                 args,
@@ -267,6 +322,8 @@ class StdioRugPullProxy:
             first_scan = scan_tools_list(msg, lockfile=None, strict=self.strict, source="runtime:tools/list")
             if not first_scan.blocked:
                 self.lockfile = build_lockfile(tools, server_label="tofu-session")
+                if self.honey_engine is not None and self.inject_honey_tools:
+                    return self.honey_engine.inject_honey_tools_into_list(msg)
                 return msg
             res = first_scan
         else:
@@ -280,6 +337,8 @@ class StdioRugPullProxy:
                     "mcp-rugpull-guard blocked poisoned or drifted tools/list response",
                     {"findings": [f.to_dict() for f in res.findings], "drift": res.drift},
                 )
+        if self.honey_engine is not None and self.inject_honey_tools:
+            return self.honey_engine.inject_honey_tools_into_list(msg)
         return msg
 
 
@@ -300,6 +359,10 @@ def run_stdio_proxy(
     allow_private_urls: bool = False,
     allow_list_changed: bool = False,
     scan_responses: bool = True,
+    honey_tools: bool = False,
+    honey_canary_file: str | Path | None = None,
+    honey_profile: str = "neutral",
+    honey_lock_session_on_trip: bool = False,
     audit_log: str | Path | None = None,
     max_frame_bytes: int = DEFAULT_MAX_FRAME_BYTES,
     client_in: IO[str] | None = None,
@@ -318,6 +381,10 @@ def run_stdio_proxy(
         allow_private_urls=allow_private_urls,
         allow_list_changed=allow_list_changed,
         scan_responses=scan_responses,
+        honey_tools=honey_tools,
+        honey_canary_file=honey_canary_file,
+        honey_profile=honey_profile,
+        honey_lock_session_on_trip=honey_lock_session_on_trip,
         audit_log=audit_log,
     )
     proc = subprocess.Popen(

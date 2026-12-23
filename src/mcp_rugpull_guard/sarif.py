@@ -78,6 +78,14 @@ _RULE_DESCRIPTIONS: dict[str, tuple[str, str]] = {
         "Multi-Turn Negotiation Data Harvesting",
         "MCP server repeatedly probed for protected secrets across turns or bundled sensitive elicitations.",
     ),
+    "MRG-HNY-001": (
+        "HoneyAgent Decoy Tool Triggered",
+        "Agent invoked a registered decoy honey-tool (distinguishes attempt vs exploit; arXiv:2612.36015v1).",
+    ),
+    "MRG-HNY-002": (
+        "HoneyAgent Canary Token Exfiltration",
+        "Per-session honey-data canary leaked via tools/call arguments or outbound payload (arXiv:2612.36015v1).",
+    ),
 }
 
 

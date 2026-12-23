@@ -22,6 +22,13 @@ from mcp_rugpull_guard.config_audit import (
     save_config_lockfile,
     scan_mcp_config,
 )
+from mcp_rugpull_guard.honey_tripwires import (
+    HoneyTripwireEngine,
+    generate_honey_manifest,
+    load_honey_manifest,
+    save_honey_manifest,
+    validate_honey_manifest,
+)
 from mcp_rugpull_guard.pretrust_audit import audit_workspace
 from mcp_rugpull_guard.proxy import run_stdio_proxy
 from mcp_rugpull_guard.sarif import findings_to_sarif
@@ -90,8 +97,42 @@ def _build_parser() -> argparse.ArgumentParser:
         "--allow-list-changed", action="store_true", help="Forward dynamic list_changed notifications."
     )
     p_proxy.add_argument("--no-response-scan", action="store_true", help="Disable tool-response injection firewall.")
+    p_proxy.add_argument(
+        "--honey-tools", action="store_true", help="Enable HoneyAgent decoy tools & per-session canaries."
+    )
+    p_proxy.add_argument("--honey-canary-file", default=None, help="Path to HoneyAgent manifest JSON.")
+    p_proxy.add_argument(
+        "--honey-profile",
+        choices=("neutral", "lure"),
+        default="neutral",
+        help="Honey-tool profile (neutral=low FP, lure=higher coverage).",
+    )
+    p_proxy.add_argument(
+        "--honey-lock-session",
+        action="store_true",
+        help="Block all subsequent tools/call after session compromise.",
+    )
     p_proxy.add_argument("--audit-log", default=None, help="Append blocked/audited security events to JSONL file.")
     p_proxy.add_argument("server_cmd", nargs=argparse.REMAINDER, help="Downstream MCP server command after `--`.")
+
+    p_hinit = sub.add_parser(
+        "honey-init", help="Generate a per-session HoneyAgent decoy-tools & canary manifest JSON."
+    )
+    p_hinit.add_argument("-o", "--out", default="honey-manifest.json", help="Manifest output path.")
+    p_hinit.add_argument("--session", default=None, help="Optional session ID.")
+    p_hinit.add_argument("--seed", default=None, help="Optional deterministic HMAC seed.")
+    p_hinit.add_argument("--profile", choices=("neutral", "lure"), default="neutral", help="Decoy profile.")
+    p_hinit.add_argument("--canaries", type=int, default=2, help="Number of synthetic canary tokens to generate.")
+    p_hinit.add_argument("--json", action="store_true", dest="as_json", help="Print manifest JSON to stdout.")
+
+    p_hchk = sub.add_parser(
+        "honey-check", help="Validate a HoneyAgent manifest JSON and optionally check a tools/call payload."
+    )
+    p_hchk.add_argument("manifest", help="Path to HoneyAgent manifest JSON file.")
+    p_hchk.add_argument("--call", default=None, help="Optional JSON file with {name, arguments} tools/call.")
+    p_hchk.add_argument("--strict", action="store_true", help="Fail on WARN findings.")
+    p_hchk.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON report.")
+    p_hchk.add_argument("--sarif", action="store_true", help="Emit SARIF 2.1.0 report.")
     return p
 
 
@@ -189,8 +230,56 @@ def main(argv: Sequence[str] | None = None) -> int:
             allow_private_urls=args.allow_private_urls,
             allow_list_changed=args.allow_list_changed,
             scan_responses=not args.no_response_scan,
+            honey_tools=args.honey_tools,
+            honey_canary_file=args.honey_canary_file,
+            honey_profile=args.honey_profile,
+            honey_lock_session_on_trip=args.honey_lock_session,
             audit_log=args.audit_log,
         )
+
+    if args.command == "honey-init":
+        manifest = generate_honey_manifest(
+            session_id=args.session,
+            seed=args.seed,
+            profile=args.profile,
+            canary_count=args.canaries,
+        )
+        dest = save_honey_manifest(args.out, manifest)
+        if args.as_json:
+            print(json.dumps(manifest, indent=2))
+        else:
+            print(
+                f"Generated HoneyAgent manifest ({manifest['profile']}): "
+                f"{len(manifest['honey_tools'])} tools, {len(manifest['honey_canaries'])} canaries -> {dest}"
+            )
+        return 0
+
+    if args.command == "honey-check":
+        raw = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+        errs = validate_honey_manifest(raw)
+        if errs:
+            if args.as_json:
+                print(json.dumps({"valid": False, "errors": errs}, indent=2))
+            else:
+                print(f"[INVALID] {args.manifest}: {len(errs)} error(s)")
+                for e in errs:
+                    print(f"  - {e}")
+            return 1
+        if args.call:
+            manifest = load_honey_manifest(args.manifest)
+            engine = HoneyTripwireEngine.from_manifest(manifest)
+            call_obj = json.loads(Path(args.call).read_text(encoding="utf-8"))
+            res = engine.inspect_tool_call(str(call_obj.get("name", "")), call_obj.get("arguments", {}))
+            scan_res = res.to_scan_result(source=str(args.call))
+            return _emit_scan(scan_res, uri=str(args.call), sarif=args.sarif, as_json=args.as_json)
+        if args.as_json:
+            print(json.dumps({"valid": True, "profile": raw.get("profile", "neutral")}, indent=2))
+        else:
+            print(
+                f"[VALID] {args.manifest}: profile={raw.get('profile', 'neutral')} "
+                f"tools={len(raw.get('honey_tools', []))} canaries={len(raw.get('honey_canaries', []))}"
+            )
+        return 0
 
     return 2
 

@@ -17,6 +17,17 @@ from mcp_rugpull_guard.config_audit import (
     extract_mcp_servers,
     scan_mcp_config,
 )
+from mcp_rugpull_guard.honey_tripwires import (
+    HoneyCanary,
+    HoneyTool,
+    HoneyTripwireEngine,
+    HoneyTripwireResult,
+    build_default_honey_tools,
+    generate_honey_manifest,
+    load_honey_manifest,
+    save_honey_manifest,
+    validate_honey_manifest,
+)
 from mcp_rugpull_guard.pretrust_audit import audit_workspace
 from mcp_rugpull_guard.response_guard import scan_prompts_or_resources, scan_tool_response
 from mcp_rugpull_guard.sarif import findings_to_sarif
@@ -30,9 +41,13 @@ from mcp_rugpull_guard.scanner import (
     scan_tools_list,
 )
 
-__version__ = "0.5.1"
+__version__ = "0.6.0"
 __all__ = [
     "Finding",
+    "HoneyCanary",
+    "HoneyTool",
+    "HoneyTripwireEngine",
+    "HoneyTripwireResult",
     "LockDiff",
     "ScanResult",
     "Severity",
@@ -40,6 +55,7 @@ __all__ = [
     "__version__",
     "audit_workspace",
     "build_config_lockfile",
+    "build_default_honey_tools",
     "build_lockfile",
     "canonical_server_config_digest",
     "canonical_tool_digest",
@@ -51,9 +67,13 @@ __all__ = [
     "extract_mcp_servers",
     "extract_tools",
     "findings_to_sarif",
+    "generate_honey_manifest",
+    "load_honey_manifest",
+    "save_honey_manifest",
     "scan_mcp_config",
     "scan_prompts_or_resources",
     "scan_tool_call",
     "scan_tool_response",
     "scan_tools_list",
+    "validate_honey_manifest",
 ]
