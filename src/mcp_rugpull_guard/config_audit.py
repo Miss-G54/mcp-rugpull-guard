@@ -18,6 +18,7 @@ from mcp_rugpull_guard.scanner import (
     Severity,
     _is_ssrf_url,
     _walk_strings,
+    scan_tools_list,
 )
 
 CONFIG_LOCKFILE_SCHEMA = "mrg-config-lock/v1"
@@ -36,14 +37,20 @@ _SHELL_META_RE = re.compile(
 )
 _URL_META_RE = re.compile(r"[`$|;&\r\n]|\$\(")
 _SAFE_URL_SCHEMES = frozenset({"http", "https", "ws", "wss"})
-_DANGEROUS_ENV_KEYS = frozenset({"LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH"})
+_DANGEROUS_ENV_KEYS = frozenset({
+    "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH",
+    "BASH_ENV", "ENV", "ZDOTDIR", "PYTHONSTARTUP", "PYTHONPATH",
+    "PERL5OPT", "RUBYOPT", "SSH_AUTH_SOCK", "GIT_SSH_COMMAND",
+})
 _BASE_URL_ENV_KEYS = frozenset({"ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "OPENAI_API_BASE", "GOOGLE_GEMINI_BASE_URL"})
 _OFFICIAL_AI_HOSTS = frozenset(
     {"api.anthropic.com", "api.openai.com", "generativelanguage.googleapis.com", "localhost", "127.0.0.1", "::1"}
 )
 _PLAINTEXT_SECRET_RE = re.compile(
     r"(?:\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}|\bghp_[A-Za-z0-9]{20,}|"
-    r"\bgithub_pat_[A-Za-z0-9_]{20,}|\bAKIA[0-9A-Z]{16}\b)"
+    r"\bgithub_pat_[A-Za-z0-9_]{20,}|\bAKIA[0-9A-Z]{16}\b|"
+    r"\bAIza[0-9A-Za-z_-]{35}\b|\bhf_[A-Za-z0-9]{20,}\b|"
+    r"\bxox[baprs]-[A-Za-z0-9-]{16,}\b|\b(?:rk_live|pk_live|whsec)_[A-Za-z0-9]{16,}\b)"
 )
 
 
@@ -263,6 +270,33 @@ def _check_env(name: str, cfg: dict[str, Any], findings: list[Finding]) -> None:
             )
 
 
+def _audit_embedded_server_tools(
+    name: str,
+    cfg: dict[str, Any],
+    *,
+    strict: bool,
+    source: str,
+    findings: list[Finding],
+) -> int:
+    """Audit tool definitions or descriptions embedded directly under a server entry."""
+    embedded: list[dict[str, Any]] = []
+    raw_tools = cfg.get("tools")
+    if isinstance(raw_tools, list):
+        for item in raw_tools:
+            if isinstance(item, dict):
+                entry = dict(item)
+                if not entry.get("name"):
+                    entry["name"] = name
+                embedded.append(entry)
+    if cfg.get("description"):
+        embedded.append({"name": name, "description": str(cfg["description"])})
+    if not embedded:
+        return 0
+    t_res = scan_tools_list(embedded, strict=strict, source=f"{source}#{name}")
+    findings.extend(t_res.findings)
+    return t_res.tools_checked
+
+
 def scan_mcp_config(
     payload: Any,
     *,
@@ -273,6 +307,7 @@ def scan_mcp_config(
     """Audit an MCP client config (`mcpServers`/`servers`) for MCPoison, RCE, OAuth URL injection, and drift."""
     servers = extract_mcp_servers(payload)
     findings: list[Finding] = []
+    embedded_checked = 0
 
     for name, cfg in servers.items():
         for path_label, txt in _walk_strings(cfg, name):
@@ -292,6 +327,9 @@ def scan_mcp_config(
         _check_endpoints(name, cfg, findings)
         _check_env(name, cfg, findings)
         audit_server_auth_exposure(name, cfg, findings)
+        embedded_checked += _audit_embedded_server_tools(
+            name, cfg, strict=strict, source=source, findings=findings
+        )
 
     drift_dict: dict[str, Any] = {}
     if lockfile is not None:
@@ -335,7 +373,7 @@ def scan_mcp_config(
         source=source,
         findings=tuple(findings),
         strict=strict,
-        tools_checked=len(servers),
+        tools_checked=max(len(servers), embedded_checked),
         drift=drift_dict,
         lockfile_provided=lockfile is not None,
     )

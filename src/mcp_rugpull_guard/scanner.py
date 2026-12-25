@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+import socket
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
@@ -221,17 +222,26 @@ def _is_ssrf_url(url: str) -> str | None:
         parsed = urlparse(url)
     except ValueError:
         return None
-    host = (parsed.hostname or "").strip().lower()
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
     if not host:
         return None
     if host in _METADATA_HOSTS:
         return f"cloud-metadata:{host}"
+    ip: ipaddress.IPv4Address | ipaddress.IPv6Address | None = None
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
-        return None
-    if ip.is_link_local or ip.is_private or ip.is_loopback or ip.is_reserved:
-        return f"private-ip:{host}"
+        try:
+            ip = ipaddress.IPv4Address(socket.inet_aton(host))
+        except OSError:
+            return None
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    ip_str = str(ip)
+    if ip_str in _METADATA_HOSTS:
+        return f"cloud-metadata:{ip_str}"
+    if ip.is_link_local or ip.is_private or ip.is_loopback or ip.is_reserved or ip.is_unspecified:
+        return f"private-ip:{ip_str}"
     return None
 
 
