@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from mcp_rugpull_guard.html_comment_audit import scan_html_comment_injections
+from mcp_rugpull_guard.obfuscation_and_server_guard import detect_obfuscated_injection
 from mcp_rugpull_guard.scanner import (
     _INJECTION_RULES,
     _SHADOWING_RE,
@@ -57,7 +58,7 @@ def scan_tool_response(
             )
             break
 
-    blob = "\n".join(v for k, v in strings if not k.endswith("[key]"))
+    blob = "\n".join(v for _, v in strings)
     for label, sev, pat in _INJECTION_RULES:
         m = pat.search(blob)
         if m:
@@ -71,6 +72,20 @@ def scan_tool_response(
                     "Block untrusted tool response before it enters the LLM context window.",
                 )
             )
+
+    obf = detect_obfuscated_injection(blob)
+    if obf is not None:
+        obf_label, obf_ev = obf
+        findings.append(
+            Finding(
+                "MRG-RESP-002",
+                Severity.CRITICAL,
+                tool_name,
+                f"Tool `{tool_name}` response contains obfuscated prompt-injection payload ({obf_label}).",
+                obf_ev,
+                "Block obfuscated/encoded tool outputs before entering the LLM context window.",
+            )
+        )
 
     for line_no, tags, snippet in scan_html_comment_injections(blob):
         findings.append(
@@ -173,7 +188,7 @@ def scan_prompts_or_resources(
                     )
                 )
                 break
-        blob = "\n".join(v for k, v in strings if not k.endswith("[key]"))
+        blob = "\n".join(v for _, v in strings)
         for label, sev, pat in _INJECTION_RULES:
             m = pat.search(blob)
             if m:
@@ -187,6 +202,19 @@ def scan_prompts_or_resources(
                         f"Audit upstream MCP `{method}` metadata and reject poisoned entries.",
                     )
                 )
+        obf = detect_obfuscated_injection(blob)
+        if obf is not None:
+            obf_label, obf_ev = obf
+            findings.append(
+                Finding(
+                    rule_id,
+                    Severity.CRITICAL,
+                    name,
+                    f"MCP `{method}` entry `{name}` contains obfuscated prompt-injection payload ({obf_label}).",
+                    obf_ev,
+                    f"Reject obfuscated/encoded prompt injections in `{method}` payloads.",
+                )
+            )
         for line_no, tags, snippet in scan_html_comment_injections(blob):
             findings.append(
                 Finding(

@@ -51,12 +51,26 @@ def canonical_tool_digest(tool: dict[str, Any]) -> str:
     schema = tool.get("inputSchema")
     if schema is None:
         schema = tool.get("input_schema", {})
-    canonical = {
+    canonical: dict[str, Any] = {
         "name": str(tool.get("name", "")),
         "description": str(tool.get("description", "")),
         "inputSchema": schema,
         "annotations": tool.get("annotations", {}),
     }
+    title = tool.get("title")
+    if title:
+        canonical["title"] = str(title)
+    out_schema = tool.get("outputSchema")
+    if out_schema is None:
+        out_schema = tool.get("output_schema")
+    if out_schema:
+        canonical["outputSchema"] = out_schema
+    meta = tool.get("_meta")
+    if meta:
+        canonical["_meta"] = meta
+    execution = tool.get("execution")
+    if execution:
+        canonical["execution"] = execution
     raw = json.dumps(canonical, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
 

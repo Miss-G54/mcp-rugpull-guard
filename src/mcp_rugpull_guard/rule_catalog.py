@@ -237,6 +237,20 @@ RULE_CATALOG: tuple[RuleSpec, ...] = (
         references=("arXiv:2612.29325v1",),
     ),
     RuleSpec(
+        rule_id="MRG-SMP-001",
+        title="Hostile Server Sampling or Elicitation Request",
+        category="runtime_proxy",
+        severity="critical",
+        description=(
+            "Server-initiated `sampling/createMessage` (`includeContext=allServers` or poisoned prompt) "
+            "or `elicitation/create` credential/secret phishing request."
+        ),
+        remediation=(
+            "Block hostile server sampling/elicitation requests fail-closed and restrict "
+            "`includeContext` to `none` or `thisServer`."
+        ),
+    ),
+    RuleSpec(
         rule_id="MRG-PRE-001",
         title="GitSpawn Pre-Trust RCE",
         category="pretrust_workspace",

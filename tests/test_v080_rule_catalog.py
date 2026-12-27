@@ -42,7 +42,7 @@ def _collect_ast_literals(pattern: re.Pattern[str]) -> set[str]:
 def test_version_and_catalog_exports() -> None:
     semver = tuple(int(p) for p in mrg.__version__.split(".")[:3])
     assert semver >= (0, 8, 0)
-    assert len(RULE_CATALOG) == 34
+    assert len(RULE_CATALOG) == 35
     assert len(AXIOM_CATALOG) == 7
     assert len(SARIF_RULE_DESCRIPTIONS) == len(RULE_CATALOG)
     assert len(CATEGORIES) == 7
@@ -71,7 +71,7 @@ def test_ast_rule_and_axiom_completeness_contract() -> None:
 def test_list_rules_filters_and_get_rule() -> None:
     full = list_rules()
     assert full["version"] == mrg.__version__
-    assert full["rule_count"] == 34
+    assert full["rule_count"] == 35
     assert full["axiom_count"] == 7
     assert "verdict_axiom" in full["categories"]
 
@@ -88,7 +88,7 @@ def test_list_rules_filters_and_get_rule() -> None:
     assert warn["axiom_count"] == 0
 
     no_ax = list_rules(include_axioms=False)
-    assert no_ax["rule_count"] == 34
+    assert no_ax["rule_count"] == 35
     assert no_ax["axiom_count"] == 0
 
     ax_only = list_rules(category="verdict_axiom")
@@ -102,7 +102,7 @@ def test_list_rules_filters_and_get_rule() -> None:
     assert get_rule("MRG-NOPE-999") is None
 
     txt = format_rules_text(full)
-    assert "34 rule(s), 7 verdict axiom(s)" in txt
+    assert "35 rule(s), 7 verdict axiom(s)" in txt
     assert "MRG-HNY-002" in txt
     assert "AXIOM-MCP-NO-LOCKFILE" in txt
 

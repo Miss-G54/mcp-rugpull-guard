@@ -23,6 +23,7 @@ from typing import IO, Any
 
 from mcp_rugpull_guard.canonical import build_lockfile, extract_tools
 from mcp_rugpull_guard.honey_tripwires import HoneyTripwireEngine
+from mcp_rugpull_guard.obfuscation_and_server_guard import scan_server_request
 from mcp_rugpull_guard.proxy_negotiation_guard import NegotiationGuard
 from mcp_rugpull_guard.response_guard import scan_prompts_or_resources, scan_tool_response
 from mcp_rugpull_guard.scanner import scan_tool_call, scan_tools_list
@@ -36,6 +37,7 @@ _LIST_CHANGED_METHODS = frozenset(
         "notifications/resources/list_changed",
     }
 )
+_SERVER_REQUEST_METHODS = frozenset({"sampling/createMessage", "elicitation/create"})
 
 
 class StdioRugPullProxy:
@@ -241,6 +243,24 @@ class StdioRugPullProxy:
             return msg if self.audit_only else None
 
         msg_id = msg.get("id")
+        if method in _SERVER_REQUEST_METHODS:
+            res = scan_server_request(str(method), msg, strict=self.strict)
+            if res.blocked:
+                self._record_event({"direction": "server->client", "method": str(method), **res.to_dict()})
+                if not self.audit_only:
+                    return self._blocked_error(
+                        msg_id,
+                        f"mcp-rugpull-guard blocked unsafe server `{method}` request",
+                        {"findings": [f.to_dict() for f in res.findings]},
+                    )
+
+        if method == "notifications/message" and self.scan_responses:
+            res = scan_tool_response("notifications/message", {"result": msg.get("params", {})}, strict=self.strict)
+            if res.blocked:
+                self._record_event({"direction": "server->client", "method": "notifications/message", **res.to_dict()})
+                return msg if self.audit_only else None
+            return msg
+
         is_tools_resp = False
         prompts_method: str | None = None
         resources_method: str | None = None

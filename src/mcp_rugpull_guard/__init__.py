@@ -39,6 +39,10 @@ from mcp_rugpull_guard.html_comment_audit import (
     extract_unfenced_html_comments,
     scan_html_comment_injections,
 )
+from mcp_rugpull_guard.obfuscation_and_server_guard import (
+    detect_obfuscated_injection,
+    scan_server_request,
+)
 from mcp_rugpull_guard.pretrust_audit import audit_workspace
 from mcp_rugpull_guard.response_guard import scan_prompts_or_resources, scan_tool_response
 from mcp_rugpull_guard.rule_catalog import (
@@ -63,7 +67,7 @@ from mcp_rugpull_guard.scanner import (
     scan_tools_list,
 )
 
-__version__ = "0.10.0"
+__version__ = "0.11.0"
 __all__ = [
     "AXIOM_CATALOG",
     "AxiomSpec",
@@ -93,6 +97,7 @@ __all__ = [
     "detect_ansi_escape",
     "detect_html_comment_injection",
     "detect_invisible_stego",
+    "detect_obfuscated_injection",
     "diff_against_lockfile",
     "diff_config_against_lockfile",
     "evaluate_cis_http_posture",
@@ -110,6 +115,7 @@ __all__ = [
     "scan_html_comment_injections",
     "scan_mcp_config",
     "scan_prompts_or_resources",
+    "scan_server_request",
     "scan_tool_call",
     "scan_tool_response",
     "scan_tools_list",

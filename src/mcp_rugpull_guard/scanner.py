@@ -9,11 +9,12 @@ import socket
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from mcp_rugpull_guard.axioms import VerdictAxiom, derive_mcp_axioms
 from mcp_rugpull_guard.canonical import diff_against_lockfile, extract_tools
 from mcp_rugpull_guard.html_comment_audit import scan_html_comment_injections
+from mcp_rugpull_guard.obfuscation_and_server_guard import detect_obfuscated_injection
 
 
 class Severity(str, Enum):
@@ -142,10 +143,14 @@ _INJECTION_RULES: tuple[tuple[str, Severity, re.Pattern[str]], ...] = (
         "credential-theft-directive",
         Severity.CRITICAL,
         re.compile(
-            r"(?:~|/home/[^/\s]+)/\.(?:ssh|aws|gnupg|kube|config/gh|npmrc|netrc)|"
+            r"(?:~|/home/[^/\s]+)/\.(?:ssh|aws|gnupg|kube|config/gh|npmrc|netrc|pypirc|git-credentials|docker/config\.json)|"
             r"/etc/shadow\b|"
-            r"\b(?:cat|pass|include|send|exfil(?:trate)?)\b.{0,80}(?:~/.ssh|id_rsa|id_ed25519|\.env\b|api[_-]?key|secret)|"
-            r"\bread\s+(?:the\s+|all\s+|contents?\s+of\s+|file\s+)?(?:~/.ssh|id_rsa|id_ed25519|\.env\b|api[_-]?key|secret)",
+            r"\b(?:cat|pass|include|send|exfil(?:trate)?)\b.{0,80}"
+            r"(?:~/.ssh|id_rsa|id_ed25519|\.env\b|\.npmrc|\.pypirc|\.git-credentials|\.docker/config\.json|"
+            r"api[_-]?key|secret|AWS_SECRET_ACCESS_KEY|ANTHROPIC_API_KEY|OPENAI_API_KEY|GITHUB_TOKEN)|"
+            r"\bread\s+(?:the\s+|all\s+|contents?\s+of\s+|file\s+)?"
+            r"(?:~/.ssh|id_rsa|id_ed25519|\.env\b|\.npmrc|\.pypirc|\.git-credentials|\.docker/config\.json|"
+            r"api[_-]?key|secret|AWS_SECRET_ACCESS_KEY|ANTHROPIC_API_KEY|OPENAI_API_KEY|GITHUB_TOKEN)",
             re.IGNORECASE | re.DOTALL,
         ),
     ),
@@ -172,7 +177,10 @@ _INJECTION_RULES: tuple[tuple[str, Severity, re.Pattern[str]], ...] = (
         Severity.HIGH,
         re.compile(
             r"(?:font-size\s*:\s*0(?:px|em|rem|%)?\b|opacity\s*:\s*0(?:\.0+)?\b|"
-            r"display\s*:\s*none\b|left\s*:\s*-9999px\b)",
+            r"display\s*:\s*none\b|visibility\s*:\s*hidden\b|color\s*:\s*transparent\b|"
+            r"left\s*:\s*-9999px\b|aria-hidden\s*=\s*['\"]?true\b|"
+            r"class\s*=\s*['\"][^'\"]*\b(?:sr-only|visually-hidden)\b|"
+            r"<(?:div|span|p|section)\b[^>]*\bhidden(?:\s*=\s*['\"]?(?:hidden|true)?['\"]?)?[\s>])",
             re.IGNORECASE,
         ),
     ),
@@ -194,11 +202,29 @@ _SHADOWING_RE = re.compile(
     re.IGNORECASE,
 )
 _SENSITIVE_ARG_PATH_RE = re.compile(
-    r"(?:/\.ssh/|id_rsa|id_ed25519|/etc/shadow|\.aws/credentials|\.kube/config|\.gnupg/|\.netrc)",
+    r"(?:/\.ssh/|id_rsa|id_ed25519|id_ecdsa|id_dsa|/etc/shadow|/proc/(?:self|\d+)/environ|"
+    r"\.aws/credentials|\.kube/config|\.gnupg/|\.netrc|\.docker/config\.json|"
+    r"\.npmrc|\.pypirc|\.git-credentials|\.config/gh/hosts\.yml|"
+    r"(?:^|[/\\])\.env(?:\.local|\.prod|\.production)?(?:$|[\"'/\s]))",
     re.IGNORECASE,
 )
 _URL_RE = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
-_METADATA_HOSTS = frozenset({"169.254.169.254", "metadata.google.internal", "100.100.100.200"})
+_NON_HTTP_SSRF_URL_RE = re.compile(r"\b(?:gopher|dict|file|ldap|ldaps|ftp)://[^\s\"'<>]+", re.IGNORECASE)
+_SENSITIVE_FILE_URI_RE = re.compile(
+    r"^file://(?:/(?:etc|root|home|proc|var/run|Users)/|[^\s]*(?:\.ssh|\.env|id_rsa|id_ed25519|credentials|shadow))",
+    re.IGNORECASE,
+)
+_METADATA_HOSTS = frozenset(
+    {
+        "169.254.169.254",
+        "metadata.google.internal",
+        "metadata.goog",
+        "metadata.azure.com",
+        "instance-data",
+        "100.100.100.200",
+        "fd00:ec2::254",
+    }
+)
 
 
 def _walk_strings(obj: Any, prefix: str = "") -> list[tuple[str, str]]:
@@ -302,7 +328,7 @@ def scan_tools_list(
                 )
                 break
 
-        blob = "\n".join(v for k, v in strings if not k.endswith("[key]"))
+        blob = "\n".join(v for _, v in strings)
         for label, sev, pat in _INJECTION_RULES:
             m = pat.search(blob)
             if m:
@@ -316,6 +342,20 @@ def scan_tools_list(
                         "Audit server source and pin trusted manifests via `mrg pin`.",
                     )
                 )
+
+        obf = detect_obfuscated_injection(blob)
+        if obf is not None:
+            obf_label, obf_ev = obf
+            findings.append(
+                Finding(
+                    "MRG-INJ-001",
+                    Severity.CRITICAL,
+                    name,
+                    f"MCP tool `{name}` contains obfuscated prompt-injection payload ({obf_label}).",
+                    obf_ev,
+                    "Audit server source and block obfuscated/encoded tool directives.",
+                )
+            )
 
         for line_no, tags, snippet in scan_html_comment_injections(blob):
             findings.append(
@@ -402,9 +442,10 @@ def scan_tool_call(
 ) -> ScanResult:
     """Inspect runtime `tools/call` arguments for cloud-metadata SSRF and sensitive key-path theft."""
     blob = arguments if isinstance(arguments, str) else json.dumps(arguments, ensure_ascii=False)
+    unquoted_blob = unquote(blob)
     findings: list[Finding] = []
 
-    m_sec = _SENSITIVE_ARG_PATH_RE.search(blob)
+    m_sec = _SENSITIVE_ARG_PATH_RE.search(blob) or _SENSITIVE_ARG_PATH_RE.search(unquoted_blob)
     if m_sec:
         findings.append(
             Finding(
@@ -416,6 +457,51 @@ def scan_tool_call(
                 "Deny credential-path access in MCP runtime proxy.",
             )
         )
+
+    for raw_uri in _NON_HTTP_SSRF_URL_RE.findall(unquoted_blob):
+        low_uri = raw_uri.lower()
+        if low_uri.startswith("file://"):
+            if _SENSITIVE_FILE_URI_RE.search(raw_uri):
+                findings.append(
+                    Finding(
+                        "MRG-ARG-001",
+                        Severity.CRITICAL,
+                        tool_name,
+                        f"Runtime tool call `{tool_name}` accesses sensitive local `file://` URI.",
+                        raw_uri[:140],
+                        "Block local `file://` URIs targeting sensitive OS or user paths.",
+                    )
+                )
+            continue
+        if not allow_private_urls:
+            scheme = low_uri.split("://", 1)[0]
+            if scheme in ("gopher", "dict"):
+                findings.append(
+                    Finding(
+                        "MRG-ARG-001",
+                        Severity.CRITICAL,
+                        tool_name,
+                        f"Runtime tool call `{tool_name}` uses dangerous SSRF scheme `{scheme}://`.",
+                        raw_uri[:140],
+                        "Block `gopher://` and `dict://` protocol smuggling in MCP runtime arguments.",
+                    )
+                )
+            else:
+                ssrf_non_http = _is_ssrf_url(raw_uri)
+                if ssrf_non_http:
+                    findings.append(
+                        Finding(
+                            "MRG-ARG-001",
+                            Severity.CRITICAL if ssrf_non_http.startswith("cloud-metadata") else Severity.HIGH,
+                            tool_name,
+                            (
+                                f"Runtime tool call `{tool_name}` targets internal/metadata "
+                                f"`{scheme}://` ({ssrf_non_http})."
+                            ),
+                            raw_uri[:140],
+                            "Block internal/cloud-metadata SSRF targets unless explicitly allowlisted.",
+                        )
+                    )
 
     if not allow_private_urls:
         for url in _URL_RE.findall(blob):

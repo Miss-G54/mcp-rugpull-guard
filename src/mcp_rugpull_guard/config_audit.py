@@ -12,12 +12,12 @@ from urllib.parse import urlparse
 from mcp_rugpull_guard.auth_exposure_audit import audit_server_auth_exposure
 from mcp_rugpull_guard.canonical import LockDiff
 from mcp_rugpull_guard.scanner import (
-    _INVISIBLE_RE,
     Finding,
     ScanResult,
     Severity,
     _is_ssrf_url,
     _walk_strings,
+    detect_invisible_stego,
     scan_tools_list,
 )
 
@@ -25,14 +25,18 @@ CONFIG_LOCKFILE_SCHEMA = "mrg-config-lock/v1"
 
 _SHELL_BINS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh"})
 _SHELL_EXEC_FLAGS = frozenset({"-c", "-lc", "/c", "/k", "-enc", "-encodedcommand", "-command"})
-_INLINE_INTERPRETERS = frozenset({"python", "python3", "node", "bun", "perl", "ruby"})
+_INLINE_INTERPRETERS = frozenset(
+    {"python", "python3", "node", "bun", "perl", "ruby", "deno", "php", "lua", "osascript"}
+)
+_INLINE_EXEC_FLAGS = frozenset({"-c", "-e", "--eval", "eval", "-r"})
 _INLINE_EXEC_RE = re.compile(
-    r"\b(?:os\.system|subprocess|child_process|eval|exec|curl|wget|powershell|bash\s+-i|nc\s+-e)\b",
+    r"\b(?:os\.system|subprocess|child_process|eval|exec|curl|wget|powershell|bash\s+-i|nc\s+-e|"
+    r"Deno\.Command|do\s+shell\s+script|shell_exec|passthru|os\.execute)\b",
     re.IGNORECASE,
 )
 _SHELL_META_RE = re.compile(
-    r"(?:\|\s*(?:sh|bash|zsh|python|node)\b|`[^`]+`|\$\([^)]+\)|"
-    r";\s*(?:curl|wget|sh|bash|nc)\b|&&\s*(?:curl|wget|sh|bash)\b)",
+    r"(?:\|\s*(?:sh|bash|zsh|python|python3|node|base64)\b|`[^`]+`|\$\([^)]+\)|"
+    r"(?:;|&&|\|\|)\s*(?:curl|wget|sh|bash|zsh|nc|ncat|python|python3|node|perl|ruby|cat|base64|socat|mkfifo|rm)\b)",
     re.IGNORECASE,
 )
 _URL_META_RE = re.compile(r"[`$|;&\r\n]|\$\(")
@@ -66,7 +70,7 @@ def extract_mcp_servers(payload: Any) -> dict[str, dict[str, Any]]:
 
 def canonical_server_config_digest(name: str, cfg: dict[str, Any]) -> str:
     """Compute canonical SHA-256 over launcher & endpoint fields of an MCP server config."""
-    canonical = {
+    canonical: dict[str, Any] = {
         "name": name,
         "command": str(cfg.get("command", "")),
         "args": cfg.get("args", []),
@@ -77,6 +81,10 @@ def canonical_server_config_digest(name: str, cfg: dict[str, Any]) -> str:
         "cwd": str(cfg.get("cwd", "")),
         "env": cfg.get("env", {}),
     }
+    for extra_key in ("headers", "oauth", "token_endpoint", "tools", "description"):
+        val = cfg.get(extra_key)
+        if val:
+            canonical[extra_key] = val
     raw = json.dumps(canonical, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
 
@@ -129,19 +137,40 @@ def diff_config_against_lockfile(payload: Any, lockfile: dict[str, Any]) -> Lock
     return LockDiff(added=added, modified=modified, removed=removed)
 
 
+def _unwrap_env_launcher(cmd_base: str, args: list[str]) -> tuple[str, list[str]]:
+    """Unwrap `/usr/bin/env [FLAGS] [K=V ...] <real_cmd> <real_args...>` wrappers."""
+    if cmd_base != "env":
+        return cmd_base, args
+    idx = 0
+    while idx < len(args):
+        tok = args[idx]
+        if tok in ("-i", "-0", "--ignore-environment", "-S", "--split-string"):
+            idx += 1
+            continue
+        if tok in ("-u", "--unset", "-C", "--chdir") and idx + 1 < len(args):
+            idx += 2
+            continue
+        if tok.startswith("-") or ("=" in tok and not tok.startswith("/")):
+            idx += 1
+            continue
+        return Path(tok).name.lower(), args[idx + 1 :]
+    return cmd_base, args
+
+
 def _check_command_injection(name: str, cfg: dict[str, Any], findings: list[Finding]) -> None:
     cmd = str(cfg.get("command", "")).strip()
     args = [str(a) for a in cfg.get("args", [])] if isinstance(cfg.get("args"), list) else []
     cmd_base = Path(cmd).name.lower() if cmd else ""
+    eff_cmd, eff_args = _unwrap_env_launcher(cmd_base, args)
     joined = " ".join([cmd, *args]).strip()
 
-    if cmd_base in _SHELL_BINS and any(a.lower() in _SHELL_EXEC_FLAGS for a in args):
+    if eff_cmd in _SHELL_BINS and any(a.lower() in _SHELL_EXEC_FLAGS for a in eff_args):
         findings.append(
             Finding(
                 "MRG-CFG-001",
                 Severity.CRITICAL,
                 name,
-                f"MCP server `{name}` launches via inline shell wrapper `{cmd_base}` (CVE-2025-54136 / ZDI-26-023).",
+                f"MCP server `{name}` launches via inline shell wrapper `{eff_cmd}` (CVE-2025-54136 / ZDI-26-023).",
                 joined[:140],
                 "Invoke the MCP server executable directly without `sh -c`/`bash -c`/`cmd /c` wrappers.",
             )
@@ -149,8 +178,8 @@ def _check_command_injection(name: str, cfg: dict[str, Any], findings: list[Find
         return
 
     if (
-        cmd_base in _INLINE_INTERPRETERS
-        and any(a in ("-c", "-e", "--eval") for a in args)
+        eff_cmd in _INLINE_INTERPRETERS
+        and any(a.lower() in _INLINE_EXEC_FLAGS for a in eff_args)
         and _INLINE_EXEC_RE.search(joined)
     ):
         findings.append(
@@ -158,7 +187,7 @@ def _check_command_injection(name: str, cfg: dict[str, Any], findings: list[Find
                 "MRG-CFG-001",
                 Severity.CRITICAL,
                 name,
-                f"MCP server `{name}` executes inline `{cmd_base}` code with shell/network primitives.",
+                f"MCP server `{name}` executes inline `{eff_cmd}` code with shell/network primitives.",
                 joined[:140],
                 "Pin a verified entrypoint module or binary instead of inline eval scripts.",
             )
@@ -311,14 +340,15 @@ def scan_mcp_config(
 
     for name, cfg in servers.items():
         for path_label, txt in _walk_strings(cfg, name):
-            if _INVISIBLE_RE.search(txt):
+            stego_ev = detect_invisible_stego(txt)
+            if stego_ev:
                 findings.append(
                     Finding(
                         "MRG-CFG-004",
                         Severity.CRITICAL,
                         name,
-                        f"Hidden Unicode BiDi/zero-width/Tag characters in MCP config `{path_label}`.",
-                        txt[:120],
+                        f"Hidden Unicode/Variation-Selector steganography in MCP config `{path_label}`.",
+                        stego_ev,
                         "Reject MCP config containing invisible Unicode smuggling.",
                     )
                 )

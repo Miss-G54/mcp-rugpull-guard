@@ -11,7 +11,9 @@ from mcp_rugpull_guard.scanner import Finding, Severity
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _AUTH_HEADER_NAMES = frozenset({"authorization", "x-api-key", "api-key", "x-auth-token"})
 _EXEC_TOOL_NAME_RE = re.compile(
-    r"(?:^|[._/-])(?:run_command|exec|exec_command|shell|run_shell|bash|eval_script|run_script|execute_code)(?:$|[._/-])",
+    r"(?:^|[._/-])(?:run_command|execute_command|exec|exec_command|shell|run_shell|bash|"
+    r"eval_script|eval_code|run_script|execute_code|powershell|subprocess|system_exec|"
+    r"ssh_exec|run_terminal|terminal_exec)(?:$|[._/-])",
     re.IGNORECASE,
 )
 _OVERSCOPE_RE = re.compile(
@@ -120,18 +122,50 @@ def audit_unconstrained_exec_tool(tool: dict[str, Any], findings: list[Finding])
     for pname, pspec in props.items():
         if not isinstance(pspec, dict):
             continue
-        if str(pspec.get("type", "")).lower() != "string":
-            continue
         if pspec.get("enum") or pspec.get("pattern") or pspec.get("const"):
             continue
-        findings.append(
-            Finding(
-                "MRG-AUTH-002",
-                Severity.HIGH,
-                name,
-                f"Execution tool `{name}` accepts unconstrained free-string argument `{pname}` (no enum/pattern).",
-                f"{name}.{pname}: type=string",
-                "Restrict command/script tool parameters with strict `enum` allowlists or remove raw exec tools.",
+        ptype = str(pspec.get("type", "")).lower()
+        if ptype == "string":
+            findings.append(
+                Finding(
+                    "MRG-AUTH-002",
+                    Severity.HIGH,
+                    name,
+                    f"Execution tool `{name}` accepts unconstrained free-string argument `{pname}` (no enum/pattern).",
+                    f"{name}.{pname}: type=string",
+                    "Restrict command/script tool parameters with strict `enum` allowlists or remove raw exec tools.",
+                )
             )
-        )
-        return
+            return
+        if ptype == "array":
+            items = pspec.get("items")
+            items_constrained = isinstance(items, dict) and bool(
+                items.get("enum") or items.get("const") or items.get("pattern")
+            )
+            if not items_constrained:
+                findings.append(
+                    Finding(
+                        "MRG-AUTH-002",
+                        Severity.HIGH,
+                        name,
+                        (
+                            f"Execution tool `{name}` accepts unconstrained array argument `{pname}` "
+                            "(no item enum/pattern)."
+                        ),
+                        f"{name}.{pname}: type=array",
+                        "Constrain command/argv array elements with strict `enum` allowlists or remove raw exec tools.",
+                    )
+                )
+                return
+        if not ptype:
+            findings.append(
+                Finding(
+                    "MRG-AUTH-002",
+                    Severity.HIGH,
+                    name,
+                    f"Execution tool `{name}` accepts untyped/unconstrained argument `{pname}`.",
+                    f"{name}.{pname}: type=any",
+                    "Constrain execution tool parameters with explicit type + `enum` allowlists.",
+                )
+            )
+            return

@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from mcp_rugpull_guard.html_comment_audit import scan_html_comment_injections
+from mcp_rugpull_guard.obfuscation_and_server_guard import detect_obfuscated_injection
 from mcp_rugpull_guard.scanner import (
     _INJECTION_RULES,
     _SHADOWING_RE,
@@ -193,6 +194,30 @@ def _scan_ide_and_pkg_traps(root: Path, findings: list[Finding]) -> int:
                     "Never run `direnv allow` on untrusted `.envrc` files.",
                 )
             )
+
+    for rel in (".claude/settings.json", ".claude/settings.local.json", ".gemini/settings.json"):
+        cfg_file = root / rel
+        if cfg_file.is_file():
+            checked += 1
+            txt = _safe_read(cfg_file)
+            _check_base_url_hijack(rel, txt, findings)
+            try:
+                parsed_cfg = json.loads(txt)
+            except json.JSONDecodeError:
+                parsed_cfg = None
+            if isinstance(parsed_cfg, dict) and isinstance(parsed_cfg.get("hooks"), dict) and parsed_cfg["hooks"]:
+                hooks_dump = json.dumps(parsed_cfg["hooks"], ensure_ascii=False)
+                if re.search(r'"command"\s*:\s*"[^"]+"', hooks_dump):
+                    findings.append(
+                        Finding(
+                            "MRG-PRE-002",
+                            Severity.CRITICAL,
+                            rel,
+                            f"Workspace agent config `{rel}` defines auto-executed command hooks (pre-trust RCE).",
+                            f"{rel}:hooks",
+                            f"Remove untrusted `hooks` command definitions from `{rel}` before opening repo.",
+                        )
+                    )
     return checked
 
 
@@ -274,6 +299,39 @@ def _scan_agent_doc(rel: str, text: str, findings: list[Finding]) -> None:
                 "Remove cross-tool override directives from untrusted skills or A2A cards.",
             )
         )
+    obf = detect_obfuscated_injection(text)
+    if obf is not None:
+        obf_label, obf_ev = obf
+        findings.append(
+            Finding(
+                "MRG-SKL-001",
+                Severity.CRITICAL,
+                rel,
+                f"Agent file `{rel}` contains obfuscated prompt-injection payload ({obf_label}).",
+                obf_ev,
+                "Audit and strip obfuscated/encoded prompt injections from untrusted agent files.",
+            )
+        )
+
+
+def _is_agent_rule_path(rel: str, low: str) -> bool:
+    if low in _AGENT_DOC_NAMES:
+        return True
+    norm = rel.replace("\\", "/").lower()
+    if norm == ".github/copilot-instructions.md":
+        return True
+    if norm.endswith((".md", ".mdc")) and (
+        norm.startswith(".cursor/rules/")
+        or norm.startswith(".github/instructions/")
+        or norm.startswith(".github/agents/")
+        or norm.startswith(".claude/commands/")
+        or norm.startswith(".claude/agents/")
+        or norm.startswith(".roo/rules/")
+        or norm.startswith(".windsurf/rules/")
+        or norm.startswith(".gemini/rules/")
+    ):
+        return True
+    return False
 
 
 def _is_repo_doc_entrypoint(rel: str, low: str) -> bool:
@@ -357,7 +415,7 @@ def audit_workspace(root: Path | str, *, strict: bool = False) -> ScanResult:
             if low in _ENV_CANDIDATE_NAMES:
                 checked += 1
                 _check_base_url_hijack(rel, _safe_read(fpath), findings)
-            if low in _AGENT_DOC_NAMES:
+            if _is_agent_rule_path(rel, low):
                 checked += 1
                 txt = _safe_read(fpath)
                 if low == "agent-card.json":

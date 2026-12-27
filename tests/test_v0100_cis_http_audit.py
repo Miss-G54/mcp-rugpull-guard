@@ -22,7 +22,8 @@ from mcp_rugpull_guard.scanner import Severity
 
 
 def test_v0100_version_and_exports() -> None:
-    assert mrg.__version__ == "0.10.0"
+    semver = tuple(int(p) for p in mrg.__version__.split(".")[:3])
+    assert semver >= (0, 10, 0)
     for sym in (
         "audit_http_endpoint",
         "audit_http_endpoint_snapshot",
