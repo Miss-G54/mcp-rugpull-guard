@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mcp-rugpull-guard"
-version = "0.9.0"
+version = "0.10.0"
 description = "Zero-dependency MCP runtime rug-pull firewall proxy, SHA-256 tool lockfile pinner, and SARIF 2.1.0 scanner."
 readme = "README.md"
 requires-python = ">=3.10"

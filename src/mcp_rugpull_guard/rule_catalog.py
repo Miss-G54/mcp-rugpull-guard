@@ -325,6 +325,72 @@ RULE_CATALOG: tuple[RuleSpec, ...] = (
         remediation="Fail-closed immediately, lock session, and isolate hijacked agent workload.",
         references=("arXiv:2612.36015v1",),
     ),
+    RuleSpec(
+        rule_id="MRG-CIS-001",
+        title="Unauthenticated MCP tools/call Router",
+        category="remote_http_cis",
+        severity="critical",
+        description="Unauthenticated `tools/call` probe reached the MCP tool router (open write/read-only gateway).",
+        remediation="Enforce HTTP 401/403 authentication middleware strictly before JSON-RPC tool dispatch.",
+        references=("CIS-MCP-v1.0.1",),
+    ),
+    RuleSpec(
+        rule_id="MRG-CIS-002",
+        title="CIS-2.5 Origin Bypass / Reflective CORS",
+        category="remote_http_cis",
+        severity="high",
+        description="Remote MCP HTTP endpoint accepts unapproved browser Origin or reflects Origin with credentials.",
+        remediation="Validate `Origin` against an allowlist (403 on mismatch) and avoid credentialed reflection.",
+        references=("CIS-MCP-v1.0.1", "CIS-2.5"),
+    ),
+    RuleSpec(
+        rule_id="MRG-CIS-003",
+        title="CIS-1.1 Legacy MCP Protocol Downgrade",
+        category="remote_http_cis",
+        severity="high",
+        description=(
+            "Remote MCP endpoint accepts legacy `initialize` protocol version < `2025-06-18` "
+            "(lacks RFC 8707 binding)."
+        ),
+        remediation="Reject `initialize` requests older than `2025-06-18`.",
+        references=("CIS-MCP-v1.0.1", "CIS-1.1"),
+    ),
+    RuleSpec(
+        rule_id="MRG-CIS-004",
+        title="Missing CIS HTTP Hygiene Headers",
+        category="remote_http_cis",
+        severity="warn",
+        description=(
+            "Remote MCP HTTP response omits `Cache-Control: no-store`/`private` (CIS-10.1), "
+            "HSTS (CIS-2.2), or RateLimit."
+        ),
+        remediation="Set `Cache-Control: no-store`, `Strict-Transport-Security`, and POST `RateLimit-*` headers.",
+        references=("CIS-MCP-v1.0.1", "CIS-10.1", "CIS-2.2"),
+    ),
+    RuleSpec(
+        rule_id="MRG-CIS-005",
+        title="OAuth 2.1 Discovery / Open DCR Risk",
+        category="remote_http_cis",
+        severity="warn",
+        description=(
+            "Auth-gated MCP omits RFC 9728 metadata, or OAuth AS exposes deprecated open DCR "
+            "(RFC 7591) / lacks PKCE S256."
+        ),
+        remediation="Publish RFC 9728 metadata, require PKCE S256, and disable public Dynamic Client Registration.",
+        references=("RFC-9728", "RFC-7591", "arXiv:2605.22333"),
+    ),
+    RuleSpec(
+        rule_id="MRG-CIS-006",
+        title="WAF HTML Captcha / Missing Tool Hints",
+        category="remote_http_cis",
+        severity="warn",
+        description=(
+            "WAF HTML captcha blocks headless JSON-RPC clients or mutating/risky tools omit "
+            "`readOnlyHint`/`destructiveHint`."
+        ),
+        remediation="Exempt JSON-RPC routes from browser captchas and annotate tools with explicit behavioral hints.",
+        references=("CIS-MCP-v1.0.1",),
+    ),
 )
 
 AXIOM_CATALOG: tuple[AxiomSpec, ...] = (

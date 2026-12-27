@@ -16,6 +16,11 @@ from mcp_rugpull_guard.canonical import (
     load_lockfile,
     save_lockfile,
 )
+from mcp_rugpull_guard.cis_http_audit import (
+    audit_http_endpoint_snapshot,
+    evaluate_cis_http_posture,
+    probe_http_endpoint,
+)
 from mcp_rugpull_guard.config_audit import (
     build_config_lockfile,
     load_config_lockfile,
@@ -148,6 +153,19 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_rules.add_argument("--no-axioms", action="store_true", help="Omit proof-carrying AXIOM-MCP-* verdict axioms.")
     p_rules.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON catalog.")
+
+    p_ep = sub.add_parser(
+        "audit-endpoint",
+        help="Audit a remote HTTP/SSE MCP endpoint (live read-only 4-probe) or offline JSON snapshot (CIS v1.0.1).",
+    )
+    p_ep.add_argument("target", help="Remote http(s):// MCP endpoint URL or local JSON probe snapshot file.")
+    p_ep.add_argument("--strict", action="store_true", help="Fail on WARN findings.")
+    p_ep.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON posture + scan report.")
+    p_ep.add_argument("--sarif", action="store_true", help="Emit SARIF 2.1.0 report.")
+    p_ep.add_argument("--timeout", type=float, default=5.5, help="HTTP probe timeout in seconds (default: 5.5).")
+    p_ep.add_argument("--proxy", default=None, help="Optional HTTP/HTTPS proxy URL for live probing.")
+    p_ep.add_argument("--allow-private-urls", action="store_true", help="Allow probing loopback/private endpoints.")
+    p_ep.add_argument("--save-snapshot", default=None, help="Save live HTTP probe snapshot JSON to path.")
     return p
 
 
@@ -307,6 +325,48 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             print(format_rules_text(cat))
         return 0
+
+    if args.command == "audit-endpoint":
+        target = str(args.target)
+        if target.startswith(("http://", "https://")):
+            snapshot = probe_http_endpoint(
+                target,
+                timeout_sec=args.timeout,
+                proxy=args.proxy,
+                allow_private=args.allow_private_urls,
+            )
+            if args.save_snapshot:
+                out_p = Path(args.save_snapshot)
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+                out_p.write_text(json.dumps(snapshot, indent=2) + "\n", encoding="utf-8")
+        else:
+            snapshot = json.loads(Path(target).read_text(encoding="utf-8"))
+        res = audit_http_endpoint_snapshot(snapshot, strict=args.strict, source=target)
+        posture = evaluate_cis_http_posture(snapshot, strict=args.strict, source=target)
+        if args.sarif:
+            print(json.dumps(findings_to_sarif(res, __version__, uri=target), indent=2))
+        elif args.as_json:
+            payload = {
+                **posture,
+                "blocked": res.blocked,
+                "findings": [f.to_dict() for f in res.findings],
+                "unchecked_assumptions": [a.to_dict() for a in res.unchecked_assumptions],
+            }
+            print(json.dumps(payload, indent=2))
+        else:
+            status = "BLOCKED" if res.blocked else "PASS"
+            print(
+                f"[{status}] {posture['endpoint_url']}: gate={posture['gate_type']} "
+                f"score={posture['score']}/100 (Grade {posture['grade']}), {len(res.findings)} findings"
+            )
+            for f in res.findings:
+                print(f"  - {f.rule_id} [{f.severity.value.upper()}] ({f.tool_name}): {f.message}")
+            axioms = res.unchecked_assumptions
+            if axioms:
+                print(f"Unchecked assumptions (axioms): {len(axioms)}")
+                for ax in axioms:
+                    print(f"  ~ [{ax.scope}] {ax.axiom_id}: {ax.summary}")
+        return 1 if res.blocked else 0
 
     return 2
 

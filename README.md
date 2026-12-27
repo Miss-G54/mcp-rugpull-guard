@@ -18,6 +18,7 @@ Built strictly on the Python 3.10+ standard library (`0` third-party runtime dep
 | **Pre-Trust Workspace & Agent Skills** | `MRG-PRE-001`, `MRG-PRE-002`, `MRG-PRE-003`, `MRG-SKL-001` | GitSpawn `.git/config` & active `.git/hooks/*` RCE, VS Code `folderOpen` / `chat.tools.autoApprove` (**CVE-2025-53773**) / `.npmrc` `script-shell`, LLM Base-URL key hijack (**CVE-2026-21852**), poisoned `SKILL.md` / `AGENTS.md` / A2A cards & repo docs |
 | **Auth Exposure & Execution Bounds** | `MRG-AUTH-001`, `MRG-AUTH-002`, `MRG-AUTH-003` | Unauthenticated non-loopback HTTP/SSE MCP endpoints, unconstrained raw shell/script execution tools (**CVE-2026-138442**), overscoped wildcard/admin grants & hardcoded static tokens |
 | **HoneyAgent Deception Tripwires** | `MRG-HNY-001`, `MRG-HNY-002` | **arXiv:2612.36015v1** per-session honey-tools (`attempt` vs `exploit` classification; `neutral` low-FP vs `lure` profiles) and synthetic honey-data canary exfil detection (raw & URL-decoded, redacted SHA-256 fingerprint audit logs, fail-closed `-32003`) |
+| **Remote HTTP/SSE CIS Benchmark (`v0.10.0`)** | `MRG-CIS-001`, `MRG-CIS-002`, `MRG-CIS-003`, `MRG-CIS-004`, `MRG-CIS-005`, `MRG-CIS-006` | **CIS MCP Server Benchmark v1.0.1**: unauthenticated `tools/call` routers (open write vs read-only), `CIS-2.5` foreign `Origin` bypass & credentialed reflective CORS, `CIS-1.1` legacy `2024-11-05` downgrade, `CIS-10.1` `Cache-Control` / `CIS-2.2` HSTS / `RateLimit-*`, OAuth 2.1 `RFC 9728` discovery & deprecated open DCR (`RFC 7591`, `arXiv:2605.22333`), WAF HTML-captcha self-blocks & missing `readOnlyHint`/`destructiveHint` |
 | **Proof-Carrying Verdict Axioms (`v0.8.0`)** | `AXIOM-MCP-VACUOUS-EMPTY`, `AXIOM-MCP-NO-LOCKFILE`, `AXIOM-MCP-STATIC-ONLY`, `AXIOM-MCP-RESPONSE-UNSCANNED`, `AXIOM-MCP-PRIVATE-SSRF-WAIVED`, `AXIOM-MCP-AUDIT-ONLY`, `AXIOM-MCP-WARNS-WAIVED` | Explicit accounting of unchecked assumptions underlying any PASS verdict (vacuous empty scan, missing SHA-256 lockfile, static-only check, disabled response firewall, waived SSRF/WARNs, audit-only mode) |
 
 ## Quickstart
@@ -58,6 +59,15 @@ mrg proxy --lock mcp-lock.json --honey-tools --honey-canary-file honey-manifest.
 mrg rules
 mrg rules --category mcp_config --json
 mrg rules --severity critical --no-axioms
+```
+
+### 5. Audit Remote HTTP/SSE MCP Endpoints (CIS Benchmark v1.0.1, `v0.10.0`)
+```bash
+# Live read-only 4-probe CIS audit (never calls real tools; SSRF-safe by default):
+mrg audit-endpoint https://mcp.example.com/mcp --json --save-snapshot ep-snapshot.json
+
+# Deterministic offline audit from saved probe snapshot (CI / SARIF 2.1.0):
+mrg audit-endpoint ep-snapshot.json --strict --sarif
 ```
 
 Note on HoneyAgent reads: planted honey-data is meant to be read by an agent in inbound emails/files, so `mrg proxy` scans outbound `tools/call` arguments (and library callers can call `HoneyTripwireEngine.inspect_outbound_payload()` for egress channels) without false-positiving on legitimate reads.

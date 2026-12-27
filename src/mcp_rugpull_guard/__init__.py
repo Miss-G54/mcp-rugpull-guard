@@ -10,6 +10,12 @@ from mcp_rugpull_guard.canonical import (
     diff_against_lockfile,
     extract_tools,
 )
+from mcp_rugpull_guard.cis_http_audit import (
+    audit_http_endpoint,
+    audit_http_endpoint_snapshot,
+    evaluate_cis_http_posture,
+    probe_http_endpoint,
+)
 from mcp_rugpull_guard.config_audit import (
     build_config_lockfile,
     canonical_server_config_digest,
@@ -57,7 +63,7 @@ from mcp_rugpull_guard.scanner import (
     scan_tools_list,
 )
 
-__version__ = "0.9.0"
+__version__ = "0.10.0"
 __all__ = [
     "AXIOM_CATALOG",
     "AxiomSpec",
@@ -75,6 +81,8 @@ __all__ = [
     "Severity",
     "VerdictAxiom",
     "__version__",
+    "audit_http_endpoint",
+    "audit_http_endpoint_snapshot",
     "audit_workspace",
     "build_config_lockfile",
     "build_default_honey_tools",
@@ -87,6 +95,7 @@ __all__ = [
     "detect_invisible_stego",
     "diff_against_lockfile",
     "diff_config_against_lockfile",
+    "evaluate_cis_http_posture",
     "extract_mcp_servers",
     "extract_tools",
     "extract_unfenced_html_comments",
@@ -96,6 +105,7 @@ __all__ = [
     "get_rule",
     "list_rules",
     "load_honey_manifest",
+    "probe_http_endpoint",
     "save_honey_manifest",
     "scan_html_comment_injections",
     "scan_mcp_config",

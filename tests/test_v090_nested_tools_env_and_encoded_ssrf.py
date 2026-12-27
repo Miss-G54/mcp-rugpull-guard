@@ -9,7 +9,7 @@ from mcp_rugpull_guard.scanner import _is_ssrf_url
 
 
 def test_v090_version() -> None:
-    assert mrg.__version__ == "0.9.0"
+    assert tuple(int(p) for p in mrg.__version__.split(".")[:3]) >= (0, 9, 0)
 
 
 def test_scan_mcp_config_catches_embedded_server_tools_and_description() -> None:
