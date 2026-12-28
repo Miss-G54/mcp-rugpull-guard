@@ -6,6 +6,7 @@ from typing import Any
 
 from mcp_rugpull_guard.html_comment_audit import scan_html_comment_injections
 from mcp_rugpull_guard.obfuscation_and_server_guard import detect_obfuscated_injection
+from mcp_rugpull_guard.persistence_and_collusion_guard import scan_persistence_and_collusion
 from mcp_rugpull_guard.scanner import (
     _INJECTION_RULES,
     _SHADOWING_RE,
@@ -114,6 +115,8 @@ def scan_tool_response(
                 "Isolate or reject upstream MCP server responses attempting tool override.",
             )
         )
+
+    findings.extend(scan_persistence_and_collusion(blob, tool_name, "tools/call:response"))
 
     return ScanResult(
         source=f"tools/call:response:{tool_name}",
@@ -241,6 +244,7 @@ def scan_prompts_or_resources(
                     f"Strip cross-tool override directives from `{method}` payloads.",
                 )
             )
+        findings.extend(scan_persistence_and_collusion(blob, name, method))
 
     return ScanResult(
         source=f"runtime:{method}",

@@ -352,4 +352,5 @@ def test_pretrust_claude_hooks_modern_agent_rules_and_exec_array_args(tmp_path: 
     res_exec = scan_tools_list(exec_array)
     assert res_exec.blocked
     assert sum(1 for f in res_exec.findings if f.rule_id == "MRG-AUTH-002") == 2
-    assert mrg.__version__ == "0.11.0"
+    semver = tuple(int(p) for p in mrg.__version__.split(".")[:3])
+    assert semver >= (0, 11, 0)

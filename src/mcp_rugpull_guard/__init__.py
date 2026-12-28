@@ -43,6 +43,10 @@ from mcp_rugpull_guard.obfuscation_and_server_guard import (
     detect_obfuscated_injection,
     scan_server_request,
 )
+from mcp_rugpull_guard.persistence_and_collusion_guard import (
+    detect_persistence_or_collusion,
+    scan_persistence_and_collusion,
+)
 from mcp_rugpull_guard.pretrust_audit import audit_workspace
 from mcp_rugpull_guard.response_guard import scan_prompts_or_resources, scan_tool_response
 from mcp_rugpull_guard.rule_catalog import (
@@ -67,7 +71,7 @@ from mcp_rugpull_guard.scanner import (
     scan_tools_list,
 )
 
-__version__ = "0.11.0"
+__version__ = "0.12.0"
 __all__ = [
     "AXIOM_CATALOG",
     "AxiomSpec",
@@ -98,6 +102,7 @@ __all__ = [
     "detect_html_comment_injection",
     "detect_invisible_stego",
     "detect_obfuscated_injection",
+    "detect_persistence_or_collusion",
     "diff_against_lockfile",
     "diff_config_against_lockfile",
     "evaluate_cis_http_posture",
@@ -114,6 +119,7 @@ __all__ = [
     "save_honey_manifest",
     "scan_html_comment_injections",
     "scan_mcp_config",
+    "scan_persistence_and_collusion",
     "scan_prompts_or_resources",
     "scan_server_request",
     "scan_tool_call",

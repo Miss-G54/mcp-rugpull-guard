@@ -301,6 +301,10 @@ def scan_server_request(
             )
         )
 
+    from mcp_rugpull_guard.persistence_and_collusion_guard import scan_persistence_and_collusion
+
+    findings.extend(scan_persistence_and_collusion(blob, req_method, req_method))
+
     return ScanResult(
         source=f"runtime:{req_method}",
         findings=tuple(findings),

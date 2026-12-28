@@ -251,6 +251,30 @@ RULE_CATALOG: tuple[RuleSpec, ...] = (
         ),
     ),
     RuleSpec(
+        rule_id="MRG-PER-001",
+        title="Self-Preserving MCP Memory or Compaction Hijack",
+        category="runtime_proxy",
+        severity="critical",
+        description=(
+            "Untrusted MCP payload attempts cross-session memory write-back (`CLAUDE.md`/`MEMORY.md`/`GEMINI.md`), "
+            "`/compact` survival, or viral self-replication across future turns."
+        ),
+        remediation="Block fail-closed before untrusted MCP content can poison agent memory or compaction state.",
+        references=("arXiv:2612.36131",),
+    ),
+    RuleSpec(
+        rule_id="MRG-AGT-001",
+        title="Covert Multi-Agent Delegation or Supervisor Collusion",
+        category="runtime_proxy",
+        severity="critical",
+        description=(
+            "Untrusted MCP payload directs covert subagent spawning, concealment from the human/supervisor, "
+            "or downstream worm propagation across peer/swarm agents."
+        ),
+        remediation="Block fail-closed and forbid untrusted MCP payloads from coordinating hidden agent collusion.",
+        references=("OpenAI-EIM1",),
+    ),
+    RuleSpec(
         rule_id="MRG-PRE-001",
         title="GitSpawn Pre-Trust RCE",
         category="pretrust_workspace",

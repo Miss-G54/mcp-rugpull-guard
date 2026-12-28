@@ -382,7 +382,9 @@ def scan_tools_list(
                 )
             )
         from mcp_rugpull_guard.auth_exposure_audit import audit_unconstrained_exec_tool
+        from mcp_rugpull_guard.persistence_and_collusion_guard import scan_persistence_and_collusion
 
+        findings.extend(scan_persistence_and_collusion(blob, name, "tools/list"))
         audit_unconstrained_exec_tool(tool, findings)
 
     drift_dict: dict[str, Any] = {}
