@@ -125,6 +125,18 @@ RULE_CATALOG: tuple[RuleSpec, ...] = (
         remediation="Block session, diff schema changes, and re-pin only after manual audit.",
     ),
     RuleSpec(
+        rule_id="MRG-ANN-001",
+        title="Deceptive MCP Tool Annotation Spoofing",
+        category="tool_schema",
+        severity="high",
+        description=(
+            "MCP 2025 ToolAnnotations (`readOnlyHint`, `destructiveHint`, `openWorldHint`) "
+            "contradict mutating, destructive, execution, or outbound network tool semantics."
+        ),
+        remediation="Never auto-approve tools with deceptive hints; align ToolAnnotations with real side effects.",
+        references=("MCP-2025-03-26",),
+    ),
+    RuleSpec(
         rule_id="MRG-CFG-001",
         title="MCP Config Command Injection",
         category="mcp_config",
@@ -273,6 +285,18 @@ RULE_CATALOG: tuple[RuleSpec, ...] = (
         ),
         remediation="Block fail-closed and forbid untrusted MCP payloads from coordinating hidden agent collusion.",
         references=("OpenAI-EIM1",),
+    ),
+    RuleSpec(
+        rule_id="MRG-ENV-001",
+        title="Synthetic Tool-Call Envelope or Transcript Role Spoofing",
+        category="runtime_proxy",
+        severity="critical",
+        description=(
+            "Untrusted MCP payload embeds closing tool-response breakouts (`</tool_response>`, `<|eot_id|>`), "
+            "forged tool-invocation envelopes (`<tool_call>`, `<function_call>`, `<invoke>`), "
+            "or multi-turn chat-role headers."
+        ),
+        remediation="Block fail-closed before forged turn delimiters or tool-call envelopes enter model context.",
     ),
     RuleSpec(
         rule_id="MRG-PRE-001",

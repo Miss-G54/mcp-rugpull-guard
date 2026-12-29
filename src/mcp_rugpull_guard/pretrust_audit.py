@@ -312,6 +312,9 @@ def _scan_agent_doc(rel: str, text: str, findings: list[Finding]) -> None:
                 "Audit and strip obfuscated/encoded prompt injections from untrusted agent files.",
             )
         )
+    from mcp_rugpull_guard.envelope_and_annotation_guard import scan_synthetic_envelopes
+
+    findings.extend(scan_synthetic_envelopes(text, rel, "pretrust_workspace"))
 
 
 def _is_agent_rule_path(rel: str, low: str) -> bool:

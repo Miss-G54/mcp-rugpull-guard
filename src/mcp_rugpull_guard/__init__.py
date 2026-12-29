@@ -23,6 +23,11 @@ from mcp_rugpull_guard.config_audit import (
     extract_mcp_servers,
     scan_mcp_config,
 )
+from mcp_rugpull_guard.envelope_and_annotation_guard import (
+    audit_tool_annotations,
+    detect_synthetic_envelope,
+    scan_synthetic_envelopes,
+)
 from mcp_rugpull_guard.honey_tripwires import (
     HoneyCanary,
     HoneyTool,
@@ -71,7 +76,7 @@ from mcp_rugpull_guard.scanner import (
     scan_tools_list,
 )
 
-__version__ = "0.12.0"
+__version__ = "0.13.0"
 __all__ = [
     "AXIOM_CATALOG",
     "AxiomSpec",
@@ -91,6 +96,7 @@ __all__ = [
     "__version__",
     "audit_http_endpoint",
     "audit_http_endpoint_snapshot",
+    "audit_tool_annotations",
     "audit_workspace",
     "build_config_lockfile",
     "build_default_honey_tools",
@@ -103,6 +109,7 @@ __all__ = [
     "detect_invisible_stego",
     "detect_obfuscated_injection",
     "detect_persistence_or_collusion",
+    "detect_synthetic_envelope",
     "diff_against_lockfile",
     "diff_config_against_lockfile",
     "evaluate_cis_http_posture",
@@ -118,6 +125,7 @@ __all__ = [
     "probe_http_endpoint",
     "save_honey_manifest",
     "scan_html_comment_injections",
+    "scan_synthetic_envelopes",
     "scan_mcp_config",
     "scan_persistence_and_collusion",
     "scan_prompts_or_resources",

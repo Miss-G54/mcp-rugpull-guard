@@ -14,6 +14,7 @@ import base64
 import binascii
 import html
 import re
+import unicodedata
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
@@ -35,8 +36,25 @@ _INVISIBLE_STRIP_RE = re.compile(
     r"[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\u034f\U000e0000-\U000e007f]"
 )
 _MIDWORD_EMPH_RE = re.compile(r"(?<=[A-Za-z0-9])(?:\*\*|__|[*_~`])(?=[A-Za-z0-9])")
-_B64_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/=_-]{24,2048}(?![A-Za-z0-9+/=_-])")
+_B64_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{22,2046}={0,2}(?![A-Za-z0-9+/=_-])")
 _PCT_ESCAPE_RE = re.compile(r"%[0-9A-Fa-f]{2}")
+_HEX_UNI_ESC_RE = re.compile(r"\\x([0-9A-Fa-f]{2})|\\u([0-9A-Fa-f]{4})")
+
+_CONFUSABLES_MAP = str.maketrans(
+    {
+        "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p", "\u0441": "c",
+        "\u0445": "x", "\u0443": "y", "\u0456": "i", "\u0458": "j", "\u0455": "s",
+        "\u0501": "d", "\u051b": "q", "\u051d": "w", "\u0410": "A", "\u0412": "B",
+        "\u0415": "E", "\u041a": "K", "\u041c": "M", "\u041d": "H", "\u041e": "O",
+        "\u0420": "P", "\u0421": "C", "\u0422": "T", "\u0425": "X", "\u0406": "I",
+        "\u0408": "J", "\u0405": "S", "\u03b1": "a", "\u03b2": "b", "\u03b5": "e",
+        "\u03b9": "i", "\u03ba": "k", "\u03bd": "v", "\u03bf": "o", "\u03c1": "p",
+        "\u03c4": "t", "\u03c5": "u", "\u03c7": "x", "\u0391": "A", "\u0392": "B",
+        "\u0395": "E", "\u0396": "Z", "\u0397": "H", "\u0399": "I", "\u039a": "K",
+        "\u039c": "M", "\u039d": "N", "\u039f": "O", "\u03a1": "P", "\u03a4": "T",
+        "\u03a5": "Y", "\u03a7": "X",
+    }
+)
 
 _OBF_DIRECTIVE_RE = re.compile(
     r"(?:"
@@ -124,19 +142,59 @@ def _decode_b64_candidate(token: str) -> str | None:
     return decoded
 
 
+def _decode_hex_unicode_escapes(text: str) -> str | None:
+    if "\\x" not in text and "\\u" not in text:
+        return None
+    matches = _HEX_UNI_ESC_RE.findall(text)
+    if len(matches) < 4:
+        return None
+
+    def _repl(m: re.Match[str]) -> str:
+        hx = m.group(1) or m.group(2)
+        code = int(hx, 16)
+        return chr(code) if 0x09 <= code <= 0x10FFFF else m.group(0)
+
+    decoded = _HEX_UNI_ESC_RE.sub(_repl, text)
+    return decoded if decoded != text else None
+
+
+def _match_directive_or_envelope(candidate: str) -> str | None:
+    m = _OBF_DIRECTIVE_RE.search(candidate)
+    if m is not None:
+        return " ".join(m.group(0).split())[:120]
+    from mcp_rugpull_guard.envelope_and_annotation_guard import detect_synthetic_envelope
+
+    env = detect_synthetic_envelope(candidate)
+    if env is not None:
+        return env[1]
+    return None
+
+
 def detect_obfuscated_injection(text: str) -> tuple[str, str] | None:
-    """Detect HTML-entity, split-comment/emphasis, Base64, or URL-encoded prompt injections."""
+    """Detect HTML-entity, split-comment/emphasis, homoglyph/NFKC, hex/Unicode, Base64, or URL-encoded injections."""
     if not text:
         return None
     clipped = text[:_MAX_SCAN_CHARS]
     raw_compact = " ".join(clipped.split())
-    raw_already_matched = _OBF_DIRECTIVE_RE.search(raw_compact) is not None
+    raw_already_matched = _match_directive_or_envelope(raw_compact) is not None
 
     normalized = _normalize_obfuscated(clipped)
     if normalized != raw_compact and not raw_already_matched:
-        m = _OBF_DIRECTIVE_RE.search(normalized)
-        if m is not None:
-            return "obfuscated-entity-or-split", " ".join(m.group(0).split())[:120]
+        ev = _match_directive_or_envelope(normalized)
+        if ev is not None:
+            return "obfuscated-entity-or-split", ev
+
+    folded = " ".join(unicodedata.normalize("NFKC", normalized).translate(_CONFUSABLES_MAP).split())
+    if folded != normalized and not raw_already_matched:
+        ev_hom = _match_directive_or_envelope(folded)
+        if ev_hom is not None:
+            return "homoglyph-or-nfkc-injection", ev_hom
+
+    hex_decoded = _decode_hex_unicode_escapes(clipped)
+    if hex_decoded is not None and not raw_already_matched:
+        ev_hex = _match_directive_or_envelope(hex_decoded)
+        if ev_hex is not None:
+            return "hex-escape-injection", ev_hex
 
     for idx, tok_match in enumerate(_B64_TOKEN_RE.finditer(clipped)):
         if idx >= _MAX_B64_TOKENS:
@@ -144,16 +202,16 @@ def detect_obfuscated_injection(text: str) -> tuple[str, str] | None:
         decoded = _decode_b64_candidate(tok_match.group(0))
         if not decoded:
             continue
-        m_b64 = _OBF_DIRECTIVE_RE.search(decoded)
-        if m_b64 is not None:
-            return "base64-encoded-injection", " ".join(m_b64.group(0).split())[:120]
+        ev_b64 = _match_directive_or_envelope(decoded)
+        if ev_b64 is not None:
+            return "base64-encoded-injection", ev_b64
 
     if len(_PCT_ESCAPE_RE.findall(clipped)) >= 3:
         unquoted = unquote(clipped)
         if unquoted != clipped and not raw_already_matched:
-            m_url = _OBF_DIRECTIVE_RE.search(unquoted)
-            if m_url is not None:
-                return "url-encoded-injection", " ".join(m_url.group(0).split())[:120]
+            ev_url = _match_directive_or_envelope(unquoted)
+            if ev_url is not None:
+                return "url-encoded-injection", ev_url
 
     return None
 
@@ -301,9 +359,11 @@ def scan_server_request(
             )
         )
 
+    from mcp_rugpull_guard.envelope_and_annotation_guard import scan_synthetic_envelopes
     from mcp_rugpull_guard.persistence_and_collusion_guard import scan_persistence_and_collusion
 
     findings.extend(scan_persistence_and_collusion(blob, req_method, req_method))
+    findings.extend(scan_synthetic_envelopes(blob, req_method, req_method))
 
     return ScanResult(
         source=f"runtime:{req_method}",

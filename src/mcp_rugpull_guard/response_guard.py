@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from mcp_rugpull_guard.envelope_and_annotation_guard import scan_synthetic_envelopes
 from mcp_rugpull_guard.html_comment_audit import scan_html_comment_injections
 from mcp_rugpull_guard.obfuscation_and_server_guard import detect_obfuscated_injection
 from mcp_rugpull_guard.persistence_and_collusion_guard import scan_persistence_and_collusion
@@ -117,6 +118,7 @@ def scan_tool_response(
         )
 
     findings.extend(scan_persistence_and_collusion(blob, tool_name, "tools/call:response"))
+    findings.extend(scan_synthetic_envelopes(blob, tool_name, "tools/call:response"))
 
     return ScanResult(
         source=f"tools/call:response:{tool_name}",
@@ -245,6 +247,7 @@ def scan_prompts_or_resources(
                 )
             )
         findings.extend(scan_persistence_and_collusion(blob, name, method))
+        findings.extend(scan_synthetic_envelopes(blob, name, method))
 
     return ScanResult(
         source=f"runtime:{method}",

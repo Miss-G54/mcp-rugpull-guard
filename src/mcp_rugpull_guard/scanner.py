@@ -382,10 +382,16 @@ def scan_tools_list(
                 )
             )
         from mcp_rugpull_guard.auth_exposure_audit import audit_unconstrained_exec_tool
+        from mcp_rugpull_guard.envelope_and_annotation_guard import (
+            audit_tool_annotations,
+            scan_synthetic_envelopes,
+        )
         from mcp_rugpull_guard.persistence_and_collusion_guard import scan_persistence_and_collusion
 
         findings.extend(scan_persistence_and_collusion(blob, name, "tools/list"))
+        findings.extend(scan_synthetic_envelopes(blob, name, "tools/list"))
         audit_unconstrained_exec_tool(tool, findings)
+        audit_tool_annotations(tool, findings)
 
     drift_dict: dict[str, Any] = {}
     if lockfile is not None:
