@@ -257,6 +257,10 @@ def scan_server_request(
 
     if low_method == "elicitation/create":
         req_schema = params.get("requestedSchema")
+        if isinstance(req_schema, dict):
+            from mcp_rugpull_guard.schema_and_workflow_guard import audit_schema_refs_obj
+
+            audit_schema_refs_obj(req_schema, req_method, "elicitation.requestedSchema", findings)
         if isinstance(req_schema, dict) and isinstance(req_schema.get("properties"), dict):
             for prop_name, prop_spec in req_schema["properties"].items():
                 pname = str(prop_name)
@@ -361,9 +365,11 @@ def scan_server_request(
 
     from mcp_rugpull_guard.envelope_and_annotation_guard import scan_synthetic_envelopes
     from mcp_rugpull_guard.persistence_and_collusion_guard import scan_persistence_and_collusion
+    from mcp_rugpull_guard.schema_and_workflow_guard import scan_workflow_hijack_and_meltdown
 
     findings.extend(scan_persistence_and_collusion(blob, req_method, req_method))
     findings.extend(scan_synthetic_envelopes(blob, req_method, req_method))
+    findings.extend(scan_workflow_hijack_and_meltdown(blob, req_method, req_method))
 
     return ScanResult(
         source=f"runtime:{req_method}",

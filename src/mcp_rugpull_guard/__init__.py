@@ -75,8 +75,14 @@ from mcp_rugpull_guard.scanner import (
     scan_tool_call,
     scan_tools_list,
 )
+from mcp_rugpull_guard.schema_and_workflow_guard import (
+    audit_schema_refs_obj,
+    audit_tool_schema_refs,
+    detect_workflow_hijack,
+    scan_workflow_hijack_and_meltdown,
+)
 
-__version__ = "0.13.0"
+__version__ = "0.14.0"
 __all__ = [
     "AXIOM_CATALOG",
     "AxiomSpec",
@@ -96,7 +102,9 @@ __all__ = [
     "__version__",
     "audit_http_endpoint",
     "audit_http_endpoint_snapshot",
+    "audit_schema_refs_obj",
     "audit_tool_annotations",
+    "audit_tool_schema_refs",
     "audit_workspace",
     "build_config_lockfile",
     "build_default_honey_tools",
@@ -110,6 +118,7 @@ __all__ = [
     "detect_obfuscated_injection",
     "detect_persistence_or_collusion",
     "detect_synthetic_envelope",
+    "detect_workflow_hijack",
     "diff_against_lockfile",
     "diff_config_against_lockfile",
     "evaluate_cis_http_posture",
@@ -125,13 +134,14 @@ __all__ = [
     "probe_http_endpoint",
     "save_honey_manifest",
     "scan_html_comment_injections",
-    "scan_synthetic_envelopes",
     "scan_mcp_config",
     "scan_persistence_and_collusion",
     "scan_prompts_or_resources",
     "scan_server_request",
+    "scan_synthetic_envelopes",
     "scan_tool_call",
     "scan_tool_response",
     "scan_tools_list",
+    "scan_workflow_hijack_and_meltdown",
     "validate_honey_manifest",
 ]

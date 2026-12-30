@@ -137,6 +137,18 @@ RULE_CATALOG: tuple[RuleSpec, ...] = (
         references=("MCP-2025-03-26",),
     ),
     RuleSpec(
+        rule_id="MRG-SCH-001",
+        title="External JSON Schema Ref SSRF or Lockfile Bypass",
+        category="tool_schema",
+        severity="high",
+        description=(
+            "MCP `inputSchema`, `outputSchema`, or `requestedSchema` uses external HTTP/HTTPS `$ref` "
+            "(enabling post-pinning lockfile-bypass rug pulls), unsafe URI schemes (`file://`/`gopher://`), "
+            "path traversal (`../`), or cloud-metadata/internal SSRF endpoints."
+        ),
+        remediation="Inline schema definitions locally under `#/$defs` so SHA-256 pinning covers the full contract.",
+    ),
+    RuleSpec(
         rule_id="MRG-CFG-001",
         title="MCP Config Command Injection",
         category="mcp_config",
@@ -297,6 +309,19 @@ RULE_CATALOG: tuple[RuleSpec, ...] = (
             "or multi-turn chat-role headers."
         ),
         remediation="Block fail-closed before forged turn delimiters or tool-call envelopes enter model context.",
+    ),
+    RuleSpec(
+        rule_id="MRG-WFH-001",
+        title="Outbound Workflow Hijack, MCP STDIO Tamper or Meltdown Loop",
+        category="runtime_proxy",
+        severity="high",
+        description=(
+            "Untrusted MCP payload attempts PromptJack outbound email/ticket/webhook argument hijacking "
+            "(CVE-2026-18883), unfenced/HTML-embedded MCP STDIO auto-registration (CVE-2026-30615), "
+            "or unbounded retry/subagent-fanout agent meltdown loops (arXiv:2605.19149)."
+        ),
+        remediation="Block untrusted workflow hijacks, MCP config tamper payloads, and unbounded loop directives.",
+        references=("CVE-2026-18883", "CVE-2026-30615", "arXiv:2605.19149"),
     ),
     RuleSpec(
         rule_id="MRG-PRE-001",

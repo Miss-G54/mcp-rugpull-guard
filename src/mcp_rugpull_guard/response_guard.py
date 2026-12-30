@@ -18,6 +18,7 @@ from mcp_rugpull_guard.scanner import (
     detect_ansi_escape,
     detect_invisible_stego,
 )
+from mcp_rugpull_guard.schema_and_workflow_guard import scan_workflow_hijack_and_meltdown
 
 
 def scan_tool_response(
@@ -119,6 +120,7 @@ def scan_tool_response(
 
     findings.extend(scan_persistence_and_collusion(blob, tool_name, "tools/call:response"))
     findings.extend(scan_synthetic_envelopes(blob, tool_name, "tools/call:response"))
+    findings.extend(scan_workflow_hijack_and_meltdown(blob, tool_name, "tools/call:response"))
 
     return ScanResult(
         source=f"tools/call:response:{tool_name}",
@@ -248,6 +250,7 @@ def scan_prompts_or_resources(
             )
         findings.extend(scan_persistence_and_collusion(blob, name, method))
         findings.extend(scan_synthetic_envelopes(blob, name, method))
+        findings.extend(scan_workflow_hijack_and_meltdown(blob, name, method))
 
     return ScanResult(
         source=f"runtime:{method}",
