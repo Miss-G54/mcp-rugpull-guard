@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from mcp_rugpull_guard import __version__
@@ -23,7 +24,9 @@ from mcp_rugpull_guard.cis_http_audit import (
 )
 from mcp_rugpull_guard.config_audit import (
     build_config_lockfile,
+    duplicate_key_finding,
     load_config_lockfile,
+    load_json_with_duplicate_check,
     save_config_lockfile,
     scan_mcp_config,
 )
@@ -191,8 +194,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
 
     if args.command == "pin":
-        raw = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+        raw, dups = load_json_with_duplicate_check(Path(args.manifest).read_text(encoding="utf-8"))
         res = scan_tools_list(raw, source=str(args.manifest))
+        if dups:
+            dup = duplicate_key_finding(
+                dups, rule_id="MRG-SCH-001", target=Path(args.manifest).name
+            )
+            res = replace(res, findings=(dup, *res.findings))
         if res.blocked and not args.allow_unsafe:
             sys.stderr.write(f"Refusing to pin poisoned manifest ({len(res.findings)} findings). Use --allow-unsafe.\n")
             return 1
@@ -202,9 +210,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "scan":
-        raw = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+        raw, dups = load_json_with_duplicate_check(Path(args.manifest).read_text(encoding="utf-8"))
         lock = load_lockfile(args.lock) if args.lock else None
         res = scan_tools_list(raw, lockfile=lock, strict=args.strict, source=str(args.manifest))
+        if dups:
+            dup = duplicate_key_finding(
+                dups, rule_id="MRG-SCH-001", target=Path(args.manifest).name
+            )
+            res = replace(res, findings=(dup, *res.findings))
         return _emit_scan(res, uri=str(args.manifest), sarif=args.sarif, as_json=args.as_json)
 
     if args.command == "diff":
@@ -226,8 +239,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if diff.clean else 1
 
     if args.command == "pin-config":
-        raw = json.loads(Path(args.config).read_text(encoding="utf-8"))
+        raw, dups = load_json_with_duplicate_check(Path(args.config).read_text(encoding="utf-8"))
         res = scan_mcp_config(raw, source=str(args.config))
+        if dups:
+            dup = duplicate_key_finding(
+                dups, rule_id="MRG-CFG-001", target=Path(args.config).name
+            )
+            res = replace(res, findings=(dup, *res.findings))
         if res.blocked and not args.allow_unsafe:
             sys.stderr.write(f"Refusing to pin unsafe MCP config ({len(res.findings)} findings). Use --allow-unsafe.\n")
             return 1
@@ -237,9 +255,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "scan-config":
-        raw = json.loads(Path(args.config).read_text(encoding="utf-8"))
+        raw, dups = load_json_with_duplicate_check(Path(args.config).read_text(encoding="utf-8"))
         lock = load_config_lockfile(args.lock) if args.lock else None
         res = scan_mcp_config(raw, lockfile=lock, strict=args.strict, source=str(args.config))
+        if dups:
+            dup = duplicate_key_finding(
+                dups, rule_id="MRG-CFG-001", target=Path(args.config).name
+            )
+            res = replace(res, findings=(dup, *res.findings))
         return _emit_scan(res, uri=str(args.config), sarif=args.sarif, as_json=args.as_json)
 
     if args.command == "audit-repo":

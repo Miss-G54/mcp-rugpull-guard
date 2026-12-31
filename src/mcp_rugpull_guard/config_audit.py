@@ -58,6 +58,36 @@ _PLAINTEXT_SECRET_RE = re.compile(
 )
 
 
+def load_json_with_duplicate_check(raw_text: str) -> tuple[Any, list[str]]:
+    """Parse JSON while recording any duplicate object keys (parser-differential shadowing)."""
+    dups: list[str] = []
+
+    def _hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        obj: dict[str, Any] = {}
+        for k, v in pairs:
+            if k in obj and k not in dups:
+                dups.append(k)
+            obj[k] = v
+        return obj
+
+    return json.loads(raw_text, object_pairs_hook=_hook), dups
+
+
+def duplicate_key_finding(dups: list[str], *, rule_id: str = "MRG-CFG-001", target: str = "json") -> Finding:
+    keys_csv = ", ".join(dups[:8])
+    return Finding(
+        rule_id=rule_id,
+        severity=Severity.HIGH,
+        tool_name=target,
+        message=(
+            f"Duplicate JSON key(s) detected ({keys_csv}); parser-differential shadowing can "
+            "hide malicious tool or server definitions across clients."
+        ),
+        evidence=f"duplicate_keys=[{keys_csv}]",
+        remediation="Remove duplicate JSON object keys and reject ambiguous manifests/configs.",
+    )
+
+
 def extract_mcp_servers(payload: Any) -> dict[str, dict[str, Any]]:
     """Extract server definitions from Cursor/Claude/VSCode/Antigravity MCP config JSON."""
     if not isinstance(payload, dict):

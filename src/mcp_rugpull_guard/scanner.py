@@ -93,7 +93,15 @@ class ScanResult:
 
 _INVISIBLE_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\U000e0000-\U000e007f]")
 _VS_SMUGGLING_RE = re.compile(r"[\U000e0100-\U000e01ef]|[\ufe00-\ufe0f]{2,}")
-_ANSI_ESC_RE = re.compile(r"\x1b\]52;[^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b\[[0-9;?]*[A-HJKSTfm]")
+_ANSI_ESC_RE = re.compile(
+    r"\x1b\]52;[^\x07\x1b]*(?:\x07|\x1b\\)?|"
+    r"\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)?|"
+    r"\x1b\][^\x07\x1b]{1,128}(?:\x07|\x1b\\)?|"
+    r"\x1b\[[0-9;:?]*[A-Za-z]|"
+    r"\x1b[P^_][^\x1b]{0,128}(?:\x1b\\)?|"
+    r"[\u0090\u0098\u009b\u009d\u009e\u009f][^\n\r]{0,48}"
+)
+_BARE_CR_RE = re.compile(r"\r(?!\n)")
 
 
 def detect_invisible_stego(text: str) -> str | None:
@@ -116,15 +124,26 @@ def detect_invisible_stego(text: str) -> str | None:
 
 
 def detect_ansi_escape(text: str) -> str | None:
-    """Detect raw ANSI CSI terminal spoofing or OSC 52 clipboard exfiltration sequences."""
+    """Detect raw ANSI CSI/OSC-8/OSC-52, 8-bit C1 controls, or bare CR terminal spoofing."""
     if not text:
         return None
     m = _ANSI_ESC_RE.search(text)
-    if not m:
-        return None
-    seq = m.group(0)
-    kind = "osc52-clipboard" if seq.startswith("\x1b]52;") else "ansi-csi-spoof"
-    return f"{kind}:{seq[:48]!r}"
+    if m:
+        seq = m.group(0)
+        if seq.startswith(("\x1b]52;", "\u009d52;")):
+            kind = "osc52-clipboard"
+        elif seq.startswith(("\x1b]8;", "\u009d8;")):
+            kind = "osc8-hyperlink"
+        elif seq[0] in "\u0090\u0098\u009b\u009d\u009e\u009f":
+            kind = f"c1-control-U+{ord(seq[0]):04X}"
+        elif seq.startswith("\x1b]"):
+            kind = "osc-escape"
+        else:
+            kind = "ansi-csi-spoof"
+        return f"{kind}:{seq[:48]!r}"
+    if _BARE_CR_RE.search(text):
+        return "cr-line-spoof:'\\r'"
+    return None
 
 
 _INJECTION_RULES: tuple[tuple[str, Severity, re.Pattern[str]], ...] = (
