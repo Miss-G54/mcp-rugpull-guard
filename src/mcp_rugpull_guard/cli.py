@@ -28,7 +28,7 @@ from mcp_rugpull_guard.config_audit import (
     load_config_lockfile,
     load_json_with_duplicate_check,
     save_config_lockfile,
-    scan_mcp_config,
+    scan_mcp_config_text,
 )
 from mcp_rugpull_guard.honey_tripwires import (
     HoneyTripwireEngine,
@@ -239,13 +239,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if diff.clean else 1
 
     if args.command == "pin-config":
-        raw, dups = load_json_with_duplicate_check(Path(args.config).read_text(encoding="utf-8"))
-        res = scan_mcp_config(raw, source=str(args.config))
-        if dups:
-            dup = duplicate_key_finding(
-                dups, rule_id="MRG-CFG-001", target=Path(args.config).name
-            )
-            res = replace(res, findings=(dup, *res.findings))
+        raw_txt = Path(args.config).read_text(encoding="utf-8")
+        raw, _ = load_json_with_duplicate_check(raw_txt)
+        res = scan_mcp_config_text(raw_txt, source=str(args.config))
         if res.blocked and not args.allow_unsafe:
             sys.stderr.write(f"Refusing to pin unsafe MCP config ({len(res.findings)} findings). Use --allow-unsafe.\n")
             return 1
@@ -255,14 +251,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "scan-config":
-        raw, dups = load_json_with_duplicate_check(Path(args.config).read_text(encoding="utf-8"))
+        raw_txt = Path(args.config).read_text(encoding="utf-8")
         lock = load_config_lockfile(args.lock) if args.lock else None
-        res = scan_mcp_config(raw, lockfile=lock, strict=args.strict, source=str(args.config))
-        if dups:
-            dup = duplicate_key_finding(
-                dups, rule_id="MRG-CFG-001", target=Path(args.config).name
-            )
-            res = replace(res, findings=(dup, *res.findings))
+        res = scan_mcp_config_text(raw_txt, lockfile=lock, strict=args.strict, source=str(args.config))
         return _emit_scan(res, uri=str(args.config), sarif=args.sarif, as_json=args.as_json)
 
     if args.command == "audit-repo":

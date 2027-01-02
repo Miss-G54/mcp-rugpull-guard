@@ -24,7 +24,7 @@ _SRC_DIR = Path(__file__).resolve().parents[1] / "src" / "mcp_rugpull_guard"
 
 
 def test_v0140_version_catalog_and_modularity() -> None:
-    assert __version__ == "0.14.1"
+    assert __version__ == "0.14.2"
     assert len(RULE_CATALOG) == 41
     cat = list_rules()
     assert cat["rule_count"] == 41

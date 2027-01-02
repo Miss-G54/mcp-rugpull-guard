@@ -28,7 +28,7 @@ from mcp_rugpull_guard.proxy import StdioRugPullProxy
 
 
 def test_version_and_catalog_include_v0130_rules() -> None:
-    assert __version__ == "0.14.1"
+    assert __version__ == "0.14.2"
     env_rule = get_rule("MRG-ENV-001")
     ann_rule = get_rule("MRG-ANN-001")
     assert env_rule is not None and env_rule["severity"] == "critical"

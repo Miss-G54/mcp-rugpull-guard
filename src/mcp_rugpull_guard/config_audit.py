@@ -58,19 +58,50 @@ _PLAINTEXT_SECRET_RE = re.compile(
 )
 
 
-def load_json_with_duplicate_check(raw_text: str) -> tuple[Any, list[str]]:
-    """Parse JSON while recording any duplicate object keys (parser-differential shadowing)."""
-    dups: list[str] = []
+def load_json_all_views(raw_text: str) -> tuple[Any, list[Any], list[str]]:
+    """Parse JSON returning `(last_wins_doc, extra_shadowed_views, duplicate_keys)`.
 
-    def _hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    Captures first, middle, and last values whenever an object repeats a decoded key
+    (e.g. `[benign, malicious, benign]` or `[malicious, benign]`) with zero overhead
+    when no duplicate keys exist.
+    """
+    dups: list[str] = []
+    max_mult = [1]
+
+    def _last_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        counts: dict[str, int] = {}
         obj: dict[str, Any] = {}
         for k, v in pairs:
-            if k in obj and k not in dups:
+            c = counts.get(k, 0) + 1
+            counts[k] = c
+            if c > 1 and k not in dups:
                 dups.append(k)
+            if c > max_mult[0]:
+                max_mult[0] = c
             obj[k] = v
         return obj
 
-    return json.loads(raw_text, object_pairs_hook=_hook), dups
+    last_doc = json.loads(raw_text, object_pairs_hook=_last_hook)
+    if not dups:
+        return last_doc, [], []
+
+    extra_views: list[Any] = []
+    # Cap extra views at 8 to stay O(1) against crafted duplicate floods while catching 2nd/middle/first values
+    for target_idx in range(min(max_mult[0] - 1, 8)):
+        def _nth_hook(pairs: list[tuple[str, Any]], idx: int = target_idx) -> dict[str, Any]:
+            grouped: dict[str, list[Any]] = {}
+            for k, v in pairs:
+                grouped.setdefault(k, []).append(v)
+            return {k: vals[min(idx, len(vals) - 1)] for k, vals in grouped.items()}
+
+        extra_views.append(json.loads(raw_text, object_pairs_hook=_nth_hook))
+    return last_doc, extra_views, dups
+
+
+def load_json_with_duplicate_check(raw_text: str) -> tuple[Any, list[str]]:
+    """Parse JSON while recording any duplicate object keys (parser-differential shadowing)."""
+    last_doc, _, dups = load_json_all_views(raw_text)
+    return last_doc, dups
 
 
 def duplicate_key_finding(dups: list[str], *, rule_id: str = "MRG-CFG-001", target: str = "json") -> Finding:
@@ -436,4 +467,40 @@ def scan_mcp_config(
         tools_checked=max(len(servers), embedded_checked),
         drift=drift_dict,
         lockfile_provided=lockfile is not None,
+    )
+
+
+def scan_mcp_config_text(
+    raw_text: str,
+    *,
+    lockfile: dict[str, Any] | None = None,
+    strict: bool = False,
+    source: str = "mcp.json",
+) -> ScanResult:
+    """Parse raw MCP config JSON across all duplicate-key views and audit every occurrence."""
+    last_doc, extra_views, dups = load_json_all_views(raw_text)
+    base = scan_mcp_config(last_doc, lockfile=lockfile, strict=strict, source=source)
+    if not dups:
+        return base
+    merged: list[Finding] = [duplicate_key_finding(dups, rule_id="MRG-CFG-001", target=Path(source).name)]
+    seen = {(f.rule_id, f.tool_name, f.message) for f in merged}
+    for f in base.findings:
+        sig = (f.rule_id, f.tool_name, f.message)
+        if sig not in seen:
+            seen.add(sig)
+            merged.append(f)
+    for alt_doc in extra_views:
+        alt_res = scan_mcp_config(alt_doc, lockfile=None, strict=strict, source=source)
+        for f in alt_res.findings:
+            sig = (f.rule_id, f.tool_name, f.message)
+            if sig not in seen:
+                seen.add(sig)
+                merged.append(f)
+    return ScanResult(
+        source=base.source,
+        findings=tuple(merged),
+        strict=base.strict,
+        tools_checked=base.tools_checked,
+        drift=base.drift,
+        lockfile_provided=base.lockfile_provided,
     )

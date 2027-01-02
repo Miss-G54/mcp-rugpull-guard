@@ -82,7 +82,7 @@ from mcp_rugpull_guard.schema_and_workflow_guard import (
     scan_workflow_hijack_and_meltdown,
 )
 
-__version__ = "0.14.1"
+__version__ = "0.14.2"
 __all__ = [
     "AXIOM_CATALOG",
     "AxiomSpec",
